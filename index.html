@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07111f">
+<title>Atlas — Personal AI</title>
+<style>
+:root{--bg:#07111f;--panel:#0d1b2c;--line:#1e3854;--cyan:#58d8ff;--text:#eaf5ff;--muted:#8ba7c2}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#102844,#07111f 48%);color:var(--text);font-family:system-ui,Segoe UI,sans-serif;min-height:100vh}
+header{padding:22px 18px 12px;display:flex;align-items:center;justify-content:space-between}
+.brand{font-weight:800;letter-spacing:3px;color:var(--cyan);font-size:1.15rem}.sub{color:var(--muted);font-size:.75rem}
+main{max-width:760px;margin:auto;padding:12px 14px 35px}
+.hero{border:1px solid var(--line);background:linear-gradient(145deg,#102842cc,#0a1726ee);border-radius:22px;padding:22px;text-align:center;box-shadow:0 12px 45px #0005}
+.orb{width:118px;height:118px;border-radius:50%;margin:6px auto 14px;border:2px solid var(--cyan);box-shadow:0 0 24px #58d8ff55,inset 0 0 25px #58d8ff22;display:grid;place-items:center;background:radial-gradient(circle,#1a4262,#091522);font-size:2.7rem;color:var(--cyan)}
+h1{font-size:1.45rem;margin:8px 0}.status{color:var(--muted);font-size:.9rem;margin-bottom:14px}
+button{border:1px solid var(--line);border-radius:14px;padding:12px 15px;background:#13283e;color:var(--text);font-weight:650;cursor:pointer}
+button.primary{background:var(--cyan);color:#06111d;border-color:var(--cyan)}button:active{transform:scale(.98)}
+.controls{display:flex;gap:9px;justify-content:center;flex-wrap:wrap}
+.section{margin-top:16px;border:1px solid var(--line);background:#0b1929dd;border-radius:18px;padding:16px}
+.section h2{font-size:1rem;margin:0 0 12px;color:var(--cyan)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{min-height:76px;text-align:left;display:flex;flex-direction:column;gap:5px}.tile span{font-size:1.3rem}.tile small{color:var(--muted);font-weight:400}
+.chatlog{height:190px;overflow:auto;background:#06101b;border:1px solid #172c43;border-radius:12px;padding:10px;margin-bottom:10px;font-size:.9rem}
+.msg{padding:8px 10px;margin:6px 0;border-radius:10px;max-width:95%;white-space:pre-wrap}.user{background:#173955;margin-left:auto}.bot{background:#122337}
+.chatrow{display:flex;gap:8px}.chatrow input{flex:1;min-width:0;background:#06101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:white}
+.note{color:var(--muted);font-size:.78rem;line-height:1.5;margin-top:10px}
+label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.85rem}
+hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+@media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.hero{padding:18px 12px}}
+.status{border:1px solid transparent;border-radius:12px;padding:8px 10px;line-height:1.45;overflow-wrap:anywhere}
+.status[data-state="starting"]{color:#ffd88a;border-color:#8a6a2a;background:#2a210f}
+.status[data-state="listening"]{color:var(--cyan);border-color:var(--cyan);background:#0c2b3d}
+.status[data-state="success"]{color:#8df0b0;border-color:#2e7d52;background:#0d2a1d}
+.status[data-state="error"]{color:#ffb0b0;border-color:#a04448;background:#331518}
+.orb.listening{animation:pulse 1.2s ease-in-out infinite}
+.orb.success{border-color:#8df0b0;color:#8df0b0}.orb.error{border-color:#ff8f8f;color:#ff8f8f}
+button.primary.listening{background:#ff8f8f;border-color:#ff8f8f}
+.msg a{color:var(--cyan);font-weight:700}
+@keyframes pulse{50%{box-shadow:0 0 48px #58d8ffcc,inset 0 0 35px #58d8ff66;transform:scale(1.06)}}
+@media(prefers-reduced-motion:reduce){.orb.listening{animation:none;box-shadow:0 0 48px #58d8ffcc}}
+.field{width:100%;padding:10px;background:#06101b;color:white;border:1px solid var(--line);border-radius:10px}
+</style>
+</head>
+<body>
+<header><div><div class="brand">ATLAS</div><div class="sub">PERSONAL AI • MOBILE PROTOTYPE</div></div><div class="sub">● LOCAL UI</div></header>
+<main>
+<section class="hero">
+<div class="orb" id="orb">◉</div>
+<h1>Good day. I'm your assistant.</h1>
+<div class="status" id="status" role="status" aria-live="polite">Script not running. Open this page directly in Chrome.</div>
+<div class="controls"><button type="button" class="primary" id="mic">🎙 Speak to Atlas</button><button type="button" id="voice">🔊 Voice: On</button></div>
+<div class="note" id="check"></div>
+</section>
+<section class="section"><h2>Talk to Atlas</h2>
+<div class="chatlog" id="log"><div class="msg bot">Atlas online. Try “teach me Japanese”, “open YouTube”, “chess coach”, or “help me sleep better”. This prototype uses demo responses; a real AI brain and account integrations are future steps.</div></div>
+<form class="chatrow" id="form"><input id="prompt" placeholder="Type a command or question…" autocomplete="off"><button class="primary">Send</button></form>
+<div class="note">If the Speak button fails, tap the text box and use the microphone on your phone keyboard.</div>
+</section>
+<section class="section"><h2>Quick actions</h2><div class="grid">
+<button type="button" class="tile" data-cmd="Open YouTube"><span>▶️</span>Open YouTube<small>Launch website/app if supported</small></button>
+<button type="button" class="tile" data-cmd="Open WhatsApp"><span>💬</span>Open WhatsApp<small>Launch WhatsApp link</small></button>
+<button type="button" class="tile" data-cmd="Chess coach"><span>♟️</span>Chess coach<small>Analysis module preview</small></button>
+<button type="button" class="tile" data-cmd="Teach me Japanese"><span>🗣️</span>Language tutor<small>Practice and lesson preview</small></button>
+<button type="button" class="tile" data-cmd="Sleep report"><span>🌙</span>Sleep monitor<small>Manual log demo</small></button>
+<button type="button" class="tile" data-cmd="Computer and phone control"><span>⚙️</span>Device control<small>Permission-based actions</small></button>
+</div></section>
+<section class="section"><h2>Sleep tracker — starter demo</h2>
+<div class="grid">
+<div><label for="bed">Bedtime</label><input class="field" id="bed" type="time" value="22:30"></div>
+<div><label for="wake">Wake time</label><input class="field" id="wake" type="time" value="06:30"></div>
+</div><button type="button" id="calc" style="margin-top:10px">Calculate sleep window</button><div class="note" id="sleepout">This calculates time between entries only; it does not detect sleep or sleep stages.</div>
+</section>
+<section class="section"><h2>Planned integrations</h2>
+<p class="note">Online/offline AI brain • voice conversation • persistent memory • Chess.com &amp; Lichess game import • Stockfish analysis • custom chess drills • language/topic tutor • Android app launching and approved automation • sleep data connection.</p>
+</section>
+</main>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const talk='speechSynthesis' in window;
+let voiceOn=true,rec=null,timer=null;
+
+function show(state,msg){
+  const busy=state==='starting'||state==='listening';
+  $('status').dataset.state=state;$('status').textContent=msg;
+  $('orb').className='orb '+state;
+  $('orb').textContent={listening:'🎙',success:'✓',error:'!'}[state]||'◉';
+  $('mic').classList.toggle('listening',busy);
+  $('mic').textContent=busy?'⏹ Stop listening':'🎙 Speak to Atlas';
+}
+function add(content,who){
+  const d=document.createElement('div');d.className='msg '+who;d.append(content);
+  $('log').appendChild(d);$('log').scrollTop=$('log').scrollHeight;
+}
+function open_(url,name){
+  if(window.open(url,'_blank'))return 'Opening '+name+'.';
+  const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='Tap here to open '+name;
+  setTimeout(()=>add(a,'bot'),0);return name+' is ready.';
+}
+function reply(q){
+  const s=q.toLowerCase();
+  if(/japanese|language/.test(s))return 'Language tutor preview: We can create lessons with vocabulary, grammar, speaking practice, quizzes, and pronunciation. A connected AI tutor will personalize lessons.';
+  if(s.includes('chess'))return 'Chess coach preview: Import PGNs or connect supported account APIs, analyze positions with Stockfish, group recurring errors, and generate targeted exercises. Account connection and engine analysis are not active in this demo.';
+  if(s.includes('sleep'))return 'Sleep module preview: I can calculate a sleep window from your entries here. Real monitoring needs supported sleep data or sensors and your permission.';
+  if(s.includes('open youtube'))return open_('https://www.youtube.com','YouTube');
+  if(s.includes('open whatsapp'))return open_('https://wa.me/','WhatsApp');
+  if(/device|phone control/.test(s))return 'Device-control preview: opening apps and supported links can work; calls, locking, and other sensitive actions need Android permissions and user confirmation. Power-off is generally restricted for normal apps.';
+  if(/\bhello\b|hi jarvis/.test(s))return 'Hello. I am ready to help. This is the first mobile interface prototype.';
+  return 'I received: “'+q+'”. This prototype has a command demo, not a connected AI model yet. Next we can add a real online AI API or a local/offline model when your PC is available.';
+}
+function send(q){
+  q=q.trim();if(!q)return;
+  add(q,'user');const a=reply(q);add(a,'bot');
+  if(voiceOn&&talk){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(a));}
+}
+const errors={
+  'not-allowed':'Microphone blocked. Allow it in Chrome’s site settings and in Android’s app permissions for Chrome, then reload.',
+  'service-not-allowed':'Speech service blocked. Check that the Google app is installed and enabled.',
+  'audio-capture':'No microphone available. Close other apps using it and try again.',
+  'no-speech':'I didn’t hear anything. Speak after “Listening” appears.',
+  'network':'Speech service can’t be reached. Check your internet connection.'
+};
+function stop(){clearTimeout(timer);const r=rec;rec=null;if(r)try{r.abort()}catch(e){}}
+function listen(){
+  if(rec){stop();show('idle','Stopped.');return}
+  if(!window.isSecureContext){show('error','Open Atlas using an https:// address.');return}
+  if(!SR){show('error','No speech recognition here. Open the link in Chrome, or use your keyboard’s microphone.');return}
+  if(talk)speechSynthesis.cancel();
+  const r=new SR();let done=false;
+  r.lang='en-US';r.interimResults=true;
+  r.onstart=()=>{if(rec!==r)return;clearTimeout(timer);show('listening','Listening… speak now')};
+  r.onresult=e=>{
+    if(rec!==r||done)return;
+    const all=Array.from(e.results),text=all.map(x=>x[0].transcript).join('').trim();
+    if(!all.every(x=>x.isFinal)){show('listening','Hearing: '+text);return}
+    if(!text)return;
+    done=true;show('success','Heard: “'+text+'”');send(text);
+  };
+  r.onerror=e=>{if(rec!==r)return;done=true;stop();show('error',(errors[e.error]||'Voice error.')+' (code: '+e.error+')')};
+  r.onend=()=>{if(rec!==r)return;stop();if(!done)show('error',errors['no-speech'])};
+  rec=r;show('starting','Starting microphone… tap Allow if asked.');
+  timer=setTimeout(()=>{stop();show('error','The microphone didn’t start. Check permissions, open in Chrome, and reload.')},15000);
+  try{r.start()}catch(e){stop();show('error','Could not start: '+e.message)}
+}
+
+$('mic').onclick=listen;
+$('voice').onclick=()=>{voiceOn=!voiceOn;$('voice').textContent='🔊 Voice: '+(voiceOn?'On':'Off');if(!voiceOn&&talk)speechSynthesis.cancel()};
+$('form').onsubmit=e=>{e.preventDefault();send($('prompt').value);$('prompt').value=''};
+document.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>send(b.dataset.cmd));
+$('calc').onclick=()=>{
+  const b=$('bed').value,w=$('wake').value;if(!b||!w)return;
+  const min=t=>t.split(':').reduce((h,m)=>h*60+ +m,0);
+  const n=(min(w)-min(b)+1440)%1440;
+  $('sleepout').textContent='Time in your sleep window: '+Math.floor(n/60)+' hours '+n%60+' minutes. This is a schedule estimate, not measured sleep.';
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&rec){stop();show('idle','Listening stopped.')}});
+
+show('idle','Ready. Tap Speak to Atlas.');
+const mark=ok=>ok?'✓':'✗';
+const base='Mic check: secure page '+mark(window.isSecureContext)+', speech support '+mark(SR)+', not embedded '+mark(window.self===window.top);
+$('check').textContent=base;
+if(navigator.permissions)navigator.permissions.query({name:'microphone'}).then(p=>{
+  const f=()=>$('check').textContent=base+', permission: '+p.state;f();p.onchange=f;
+}).catch(()=>{});
+})();
+</script>
+</body></html>
