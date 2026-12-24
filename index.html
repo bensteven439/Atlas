@@ -57,6 +57,13 @@ button.primary.listening{background:#ff8f8f;border-color:#ff8f8f}
 <form class="chatrow" id="form"><input id="prompt" placeholder="Type a command or question…" autocomplete="off"><button class="primary">Send</button></form>
 <div class="note">If the Speak button fails, tap the text box and use the microphone on your phone keyboard.</div>
 </section>
+<section class="section"><h2>AI brain</h2>
+<label for="key">Gemini API key (saved only in this browser)</label>
+<input class="field" id="key" type="password" autocomplete="off" placeholder="Paste your key here">
+<div class="controls" style="margin-top:10px"><button type="button" id="save">Save key</button><button type="button" id="forget">Remove key</button></div>
+<div class="note" id="brain"></div>
+<div class="note">Free-tier chats may be used by Google to improve its products, so don’t share private information.</div>
+</section>
 <section class="section"><h2>Quick actions</h2><div class="grid">
 <button type="button" class="tile" data-cmd="Open YouTube"><span>▶️</span>Open YouTube<small>Launch website/app if supported</small></button>
 <button type="button" class="tile" data-cmd="Open WhatsApp"><span>💬</span>Open WhatsApp<small>Launch WhatsApp link</small></button>
@@ -110,10 +117,48 @@ function reply(q){
   if(/\bhello\b|hi jarvis/.test(s))return 'Hello. I am ready to help. This is the first mobile interface prototype.';
   return 'I received: “'+q+'”. This prototype has a command demo, not a connected AI model yet. Next we can add a real online AI API or a local/offline model when your PC is available.';
 }
-function send(q){
-  q=q.trim();if(!q)return;
-  add(q,'user');const a=reply(q);add(a,'bot');
+const store={
+  get(){try{return localStorage.getItem('atlasKey')||''}catch(e){return ''}},
+  set(v){try{v?localStorage.setItem('atlasKey',v):localStorage.removeItem('atlasKey');return true}catch(e){return false}}
+};
+let key=store.get(),history=[];
+const models=['gemini-3.8-flash','gemini-3.5-flash-lite'];
+function brain(msg){$('brain').textContent=msg||(key?'AI brain connected.':'No key yet. Atlas is using demo replies.')}
+async function ask(q){
+  const contents=history.concat({role:'user',parts:[{text:q}]});
+  let problem;
+  for(const m of models){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{
+      method:'POST',signal:AbortSignal.timeout(30000),
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({system_instruction:{parts:[{text:'You are Atlas, a helpful personal assistant: language tutor, chess coach and sleep helper. Reply briefly in plain text without Markdown. You cannot control the phone or access accounts.'}]},contents})
+    });
+    const data=await r.json().catch(()=>({}));
+    if(r.ok){
+      const a=(data.candidates?.[0]?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join('').trim();
+      if(!a)throw new Error('empty reply');
+      history=contents.concat({role:'model',parts:[{text:a}]}).slice(-12);
+      return a;
+    }
+    problem=r.status+' '+(data.error?.message||'');
+    if(![404,429,500,503].includes(r.status))break;
+  }
+  throw new Error(problem);
+}
+function say(a){
+  add(a,'bot');
   if(voiceOn&&talk){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(a));}
+}
+let thinking=false;
+async function send(q){
+  q=q.trim();if(!q)return;
+  if(thinking){$('prompt').value=q;return}
+  add(q,'user');
+  if(!key||/open (youtube|whatsapp)/i.test(q)){say(reply(q));return}
+  thinking=true;brain('Thinking…');
+  try{say(await ask(q));brain()}
+  catch(e){add('AI error: '+e.message,'bot');brain('The last request failed. Check your key or internet, then try again.')}
+  thinking=false;
 }
 const errors={
   'not-allowed':'Microphone blocked. Allow it in Chrome’s site settings and in Android’s app permissions for Chrome, then reload.',
@@ -146,6 +191,9 @@ function listen(){
 }
 
 $('mic').onclick=listen;
+$('save').onclick=()=>{const v=$('key').value.trim();if(!v)return;key=v;$('key').value='';brain(store.set(v)?'':'Key works until you close this page; Chrome blocked saving it.')};
+$('forget').onclick=()=>{key='';history=[];store.set('');brain()};
+brain();
 $('voice').onclick=()=>{voiceOn=!voiceOn;$('voice').textContent='🔊 Voice: '+(voiceOn?'On':'Off');if(!voiceOn&&talk)speechSynthesis.cancel()};
 $('form').onsubmit=e=>{e.preventDefault();send($('prompt').value);$('prompt').value=''};
 document.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>send(b.dataset.cmd));
