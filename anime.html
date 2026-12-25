@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atlas Anime Studio</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:12px;background:#17132e;color:#f3efff;font:16px/1.45 "M PLUS Rounded 1c",system-ui,sans-serif}
+header,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.orb{width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#6fe3ff 35%,#5b3df5);box-shadow:0 0 20px #6fe3ff}
+nav{display:flex;gap:4px;position:sticky;top:0;background:#17132e;padding:8px 0}nav button{flex:1;padding:9px 2px}
+button,input,select,textarea{font:inherit;color:inherit;background:#272046;border:1px solid #453a75;border-radius:10px;padding:9px;max-width:100%}
+input:not([type=checkbox]),select,textarea{width:100%;display:block;margin-bottom:8px}textarea{min-height:80px}
+button.on,button.go{background:#ff8fb1;color:#17132e;border-color:#ff8fb1;font-weight:700}
+section{display:none}section.show{display:block}.card{border-top:2px solid #453a75;padding:12px 0}
+canvas{display:block;max-width:100%;max-height:65vh;margin:0 auto 8px;background:#000}#msg{color:#6fe3ff}
+</style></head><body>
+<header><a class="orb" href="index.html" aria-label="Back to Atlas"></a><h2>Anime Studio</h2></header>
+<nav></nav><p id="msg" role="status"></p>
+<section id="story">
+<textarea id="text" rows="10" placeholder="Paste a chapter or scene"></textarea>
+<label>Art style<input id="style" value="2D dark fantasy anime"></label>
+<label>Language<select id="lang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="ja-JP">Japanese</option><option value="fr-FR">French</option><option value="es-ES">Spanish</option></select></label>
+<label>Video shape<select id="fmt"><option value="1280x720">YouTube (wide)</option><option value="720x1280">Shorts and TikTok (tall)</option></select></label>
+<p><label><input type="checkbox" id="narr"> Use a narrator</label></p>
+<label>Gemini API key<input id="key" type="password"></label>
+<label>Model<select id="model"></select></label>
+<div class="row"><button class="go" id="make">Add scene to episode</button><button id="wipe">New episode</button></div>
+</section>
+<section id="cast"></section>
+<section id="shots"></section>
+<section id="play"><canvas id="cv" width="1280" height="720"></canvas>
+<div class="row"><button class="go" id="pl">Play</button><button id="rec">Export video</button><button id="stop">Stop</button></div><p id="music"></p></section>
+<section id="status">
+<h3>Working</h3><p>Storyboard from your text (needs your Gemini key), character sheets, adding scenes to an episode, camera moves, subtitles, simple music and effects, your own audio files, video export.</p>
+<h3>Preview only</h3><p>Phone voices play in Chrome but are not saved in the exported video. Attach recorded voice files to include them.</p>
+<h3>Requires an external service</h3><p>AI pictures, true character animation, lip sync, studio AI voices, AI music.</p>
+<h3>Not yet built</h3><p>Links to Novel, Manga and Character Design Studios, clip trimming timeline, subtitle file export.</p>
+</section>
+<script>
+const $=s=>document.querySelector(s), TTS=window.speechSynthesis, API='https://generativelanguage.googleapis.com/v1beta/';
+let P={cast:[],shots:[]}, run=0, ac;
+const say=t=>$('#msg').textContent=t;
+const idb=new Promise((ok,no)=>{const r=indexedDB.open('atlas-anime',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=async m=>(await idb).transaction('p',m).objectStore('p');
+const save=async()=>(await store('readwrite')).put(P,'project');
+
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+const btn=(textContent,onclick)=>el('button',{textContent,onclick});
+function field(o,k,label,tag='input'){const i=el(tag,{value:o[k]??''});i.onchange=()=>{o[k]=i.value;save()};return el('label',{},label,i)}
+function pick(o,k,label,list){const s=el('select',{},...list.map(v=>el('option',{value:v[0]??'',textContent:v[1]??v[0]})));s.value=o[k]||list[0][0];s.onchange=()=>{o[k]=s.value;save()};return el('label',{},label,s)}
+const opts=a=>a.split(',').map(v=>[v,v]);
+function file(o,k,label,accept){const i=el('input',{type:'file',accept});i.onchange=()=>{o[k]=i.files[0];save();draw()};return el('label',{},o[k]?label+' ✓ attached':label,i)}
+const copy=t=>navigator.clipboard.writeText(t).then(()=>say('Prompt copied. Make the picture in any image tool, then attach it.'));
+
+function draw(){
+ $('#cast').replaceChildren(...P.cast.map(c=>el('div',{className:'card'},
+  field(c,'name','Name'),field(c,'look','Face, hair, eyes, clothes','textarea'),field(c,'personality','Personality'),
+  pick(c,'voice','Voice',[['','Default'],...(TTS?.getVoices()||[]).map(v=>[v.name,v.name+' '+v.lang])]),
+  field(c,'pitch','Pitch (0.5 deep to 1.8 high)'),field(c,'rate','Speed (0.7 to 1.3)'),file(c,'ref','Reference image','image/*'),
+  btn('Copy art prompt',()=>copy(`${$('#style').value}. Character reference sheet, front, side, expressions. ${c.name}: ${c.look}`)))));
+ $('#shots').replaceChildren(...P.shots.map((s,n)=>el('div',{className:'card'},el('b',{textContent:'Shot '+(n+1)}),
+  field(s,'visual','What we see','textarea'),field(s,'speaker','Speaker'),field(s,'line','Dialogue','textarea'),field(s,'emotion','Emotion'),
+  pick(s,'camera','Camera',opts('push in,pull out,pan left,pan right,shake')),pick(s,'mood','Music',opts('calm,battle,sad,suspense,none')),
+  pick(s,'sfx','Sound effect',opts('none,impact,footsteps,rain,wind,magic')),field(s,'sec','Seconds'),
+  file(s,'img','Picture or manga panel','image/*'),file(s,'audio','Voice or sound file','audio/*'),
+  el('div',{className:'row'},
+   btn('Copy art prompt',()=>copy(`${$('#style').value}. ${s.visual} Characters: ${P.cast.filter(c=>(s.visual+s.speaker).includes(c.name)).map(c=>c.name+': '+c.look).join('; ')}`)),
+   btn('Move up',()=>{if(n){[P.shots[n-1],P.shots[n]]=[s,P.shots[n-1]];save();draw()}}),
+   btn('Delete',()=>{if(confirm('Delete this shot?')){P.shots.splice(n,1);save();draw()}})))));
+ $('#music').replaceChildren(file(P,'music','Your own background music','audio/*'));
+}
+
+async function api(path,body){
+ const r=await fetch(API+path,{method:body?'POST':'GET',headers:{'x-goog-api-key':$('#key').value.trim(),'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+ const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);return j}
+async function models(){
+ const odd=n=>+/lite|preview|exp/.test(n);
+ const list=(await api('models?pageSize=200')).models.filter(m=>m.supportedGenerationMethods.includes('generateContent')&&/flash/.test(m.name)&&!/image|tts|audio|live/.test(m.name)).map(m=>m.name).reverse().sort((a,b)=>odd(a)-odd(b));
+ $('#model').replaceChildren(...list.map(n=>el('option',{value:n,textContent:n.replace('models/','')})))}
+async function gemini(prompt){
+ if(!$('#model').value)await models();
+ const j=await api($('#model').value+':generateContent',{contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}});
+ return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''))}
+const PROVIDERS={storyboard:gemini}; // swap or add providers here
+
+$('#make').onclick=async()=>{
+ const text=$('#text').value.trim();if(!text)return say('Paste a scene first.');
+ localStorage.setItem('anime-key',$('#key').value.trim());$('#make').disabled=true;say('Writing the storyboard…');
+ try{
+  const out=await PROVIDERS.storyboard(`Adapt this scene into an anime storyboard, faithful to the story. Style: ${$('#style').value}. Dialogue language: ${$('#lang').value}. ${$('#narr').checked?'A narrator is allowed.':'No narrator.'} Keep these existing characters unchanged: ${JSON.stringify(P.cast.map(c=>({name:c.name,look:c.look})))}
+Return JSON {"characters":[{"name":"","look":"","personality":"","pitch":1,"rate":1}],"shots":[{"visual":"","speaker":"","line":"","emotion":"","camera":"push in|pull out|pan left|pan right|shake","mood":"calm|battle|sad|suspense|none","sfx":"none|impact|footsteps|rain|wind|magic","sec":4}]}
+SCENE:
+${text}`);
+  for(const c of out.characters)if(!P.cast.some(x=>x.name===c.name))P.cast.push(c);
+  P.shots.push(...out.shots);await save();draw();tab('shots');say(`Added ${out.shots.length} shots.`);
+ }catch(e){say('Storyboard failed: '+e.message)}
+ $('#make').disabled=false};
+
+function sound(out,dur,freq,vol,at=0){
+ const b=ac.createBuffer(1,ac.sampleRate*dur,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;f.frequency.value=freq;g.gain.value=vol;s.connect(f).connect(g).connect(out);s.start(ac.currentTime+at)}
+function tone(out,hz,dur,type='sine',vol=.04){
+ const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.value=hz;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.2);g.gain.linearRampToValueAtTime(0,t+dur);o.connect(g).connect(out);o.start();o.stop(t+dur)}
+function effects(out,s,sec){
+ const chord={calm:[220,277,330],battle:[110,165,220],sad:[196,233,294],suspense:[147,156,220]}[s.mood];
+ if(!P.music)chord?.forEach(h=>tone(out,h,sec,s.mood==='battle'?'sawtooth':'sine'));
+ if(s.sfx==='impact')sound(out,.5,250,.8);
+ if(s.sfx==='footsteps')for(let i=0;i<5;i++)sound(out,.08,500,.5,i*.45);
+ if(s.sfx==='rain')sound(out,sec,3000,.07);
+ if(s.sfx==='wind')sound(out,sec,300,.2);
+ if(s.sfx==='magic')[880,1175,1760].forEach(h=>tone(out,h,1.5))}
+
+function words(x,text,W,y){
+ let line='';const put=()=>{x.strokeText(line,W/2,y,W-60);x.fillText(line,W/2,y,W-60);y+=44};
+ for(const w of String(text||'').split(' ')){if(line&&x.measureText(line+' '+w).width>W-80){put();line=w}else line+=(line?' ':'')+w}put()}
+function frame(x,img,s,k){
+ const {width:W,height:H}=x.canvas;x.fillStyle='#17132e';x.fillRect(0,0,W,H);
+ let z=1.08,dx=0,dy=0;
+ if(s.camera==='push in')z=1+.15*k;if(s.camera==='pull out')z=1.15-.15*k;
+ if(s.camera==='pan left')dx=(k-.5)*W*.08;if(s.camera==='pan right')dx=(.5-k)*W*.08;
+ if(s.camera==='shake'){dx=Math.sin(k*90)*12;dy=Math.cos(k*70)*8}
+ x.font='700 34px sans-serif';x.textAlign='center';x.lineWidth=6;x.strokeStyle='#000';x.fillStyle='#fff';
+ if(img){const r=Math.min(W/img.width,H/img.height)*z,w=img.width*r,h=img.height*r;x.drawImage(img,(W-w)/2+dx,(H-h)/2+dy,w,h)}
+ else words(x,s.visual,W,H*.25);
+ if(s.line)words(x,s.speaker+': '+s.line,W,H*.76)}
+
+function halt(){run++;TTS?.cancel();ac?.close();ac=null}
+async function play(record){
+ if(!P.shots.length)return say('Make a storyboard first.');
+ halt();const me=run,cv=$('#cv'),x=cv.getContext('2d');[cv.width,cv.height]=$('#fmt').value.split('x').map(Number);
+ ac=new AudioContext();const out=ac.createGain();out.connect(ac.destination);let rec;
+ try{
+  if(record){
+   const dest=ac.createMediaStreamDestination();out.connect(dest);const stream=cv.captureStream(30);stream.addTrack(dest.stream.getAudioTracks()[0]);
+   const chunks=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>chunks.push(e.data);
+   rec.onstop=()=>{if(me===run-1)el('a',{href:URL.createObjectURL(new Blob(chunks,{type:rec.mimeType})),download:'atlas-episode.'+(rec.mimeType.includes('mp4')?'mp4':'webm')}).click()};
+   rec.start();say('Exporting. Keep this screen open.')}
+  const clip=async f=>{const s=ac.createBufferSource();s.buffer=await ac.decodeAudioData(await f.arrayBuffer());return s};
+  if(P.music){const m=await clip(P.music),g=ac.createGain();g.gain.value=.2;m.loop=true;m.connect(g).connect(out);m.start()}
+  for(const s of P.shots){
+   if(me!==run)return;
+   const img=s.img&&await createImageBitmap(s.img);let sec=+s.sec||4,talking=false;
+   if(s.audio){const a=await clip(s.audio);a.connect(out);a.start();sec=Math.max(sec,a.buffer.duration)}
+   else if(!record&&s.line&&TTS){
+    const u=new SpeechSynthesisUtterance(s.line),c=P.cast.find(c=>c.name===s.speaker)||{};
+    u.lang=$('#lang').value;u.pitch=+c.pitch||1;u.rate=+c.rate||1;const v=TTS.getVoices().find(v=>v.name===c.voice);if(v)u.voice=v;
+    talking=true;u.onend=u.onerror=()=>talking=false;TTS.speak(u)}
+   effects(out,s,sec);const start=performance.now();let t=0;
+   while(me===run&&(t<sec||(talking&&t<sec+15))){frame(x,img,s,Math.min(t/sec,1));await new Promise(requestAnimationFrame);t=(performance.now()-start)/1000}
+  }
+  if(me===run){rec?.stop();halt();say(record?'Video saved to your downloads.':'Finished.')}
+ }catch(e){if(me===run){halt();say('Playback failed: '+e.message)}}
+}
+$('#pl').onclick=()=>play(false);$('#rec').onclick=()=>play(true);$('#stop').onclick=()=>{halt();say('Stopped.')};
+
+const tabs={story:'Story',cast:'Cast',shots:'Shots',play:'Play',status:'Status'};
+for(const k in tabs)$('nav').append(el('button',{id:'t-'+k,textContent:tabs[k],onclick:()=>tab(k)}));
+function tab(k){for(const i in tabs){$('#'+i).classList.toggle('show',i===k);$('#t-'+i).className=i===k?'on':''}}
+$('#wipe').onclick=()=>{if(confirm('Erase the current episode and its cast?')){P={cast:[],shots:[]};save();draw();say('New episode started.')}};
+const kept=['text','style','lang','fmt','narr'], prop=id=>id==='narr'?'checked':'value';
+for(const id of kept)$('#'+id).onchange=e=>{P[id]=e.target[prop(id)];save()};
+$('#key').value=localStorage.getItem('anime-key')||Object.values(localStorage).find(v=>/^(AIza|AQ\.)[\w.-]{20,}$/.test(v))||'';
+$('#key').onchange=()=>models().catch(e=>say('Key problem: '+e.message));
+if($('#key').value)$('#key').onchange();
+if(TTS)TTS.onvoiceschanged=draw;
+tab('story');
+store('readonly').then(st=>{const r=st.get('project');r.onsuccess=()=>{P=r.result||P;for(const id of kept)if(P[id]!==undefined)$('#'+id)[prop(id)]=P[id];draw()}});
+</script></body></html>
