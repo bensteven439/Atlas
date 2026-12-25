@@ -62,9 +62,10 @@ function draw(){
   field(s,'visual','What we see','textarea'),field(s,'speaker','Speaker'),field(s,'line','Dialogue','textarea'),field(s,'emotion','Emotion'),
   pick(s,'camera','Camera',opts('push in,pull out,pan left,pan right,shake')),pick(s,'mood','Music',opts('calm,battle,sad,suspense,none')),
   pick(s,'sfx','Sound effect',opts('none,impact,footsteps,rain,wind,magic')),field(s,'sec','Seconds'),
-  file(s,'img','Picture or manga panel','image/*'),file(s,'audio','Voice or sound file','audio/*'),
+  file(s,'img','Picture or manga panel','image/*'),file(s,'audio','Voice or sound file','audio/*'),file(s,'video','Video clip (plays instead of the picture)','video/*'),
   el('div',{className:'row'},
    btn('Copy art prompt',()=>copy(`${$('#style').value}. ${s.visual} Characters: ${P.cast.filter(c=>(s.visual+s.speaker).includes(c.name)).map(c=>c.name+': '+c.look).join('; ')}`)),
+   ...(s.video?[btn('Remove clip',()=>{delete s.video;save();draw()})]:[]),
    btn('Move up',()=>{if(n){[P.shots[n-1],P.shots[n]]=[s,P.shots[n-1]];save();draw()}}),
    btn('Delete',()=>{if(confirm('Delete this shot?')){P.shots.splice(n,1);save();draw()}})))));
  $('#music').replaceChildren(file(P,'music','Your own background music','audio/*'));
@@ -121,10 +122,14 @@ function frame(x,img,s,k){
  if(s.camera==='pan left')dx=(k-.5)*W*.08;if(s.camera==='pan right')dx=(.5-k)*W*.08;
  if(s.camera==='shake'){dx=Math.sin(k*90)*12;dy=Math.cos(k*70)*8}
  x.font='700 34px sans-serif';x.textAlign='center';x.lineWidth=6;x.strokeStyle='#000';x.fillStyle='#fff';
- if(img){const r=Math.min(W/img.width,H/img.height)*z,w=img.width*r,h=img.height*r;x.drawImage(img,(W-w)/2+dx,(H-h)/2+dy,w,h)}
+ if(img){const iw=img.videoWidth||img.width,ih=img.videoHeight||img.height;if(img.videoWidth){z=1;dx=dy=0}const r=Math.min(W/iw,H/ih)*z,w=iw*r,h=ih*r;x.drawImage(img,(W-w)/2+dx,(H-h)/2+dy,w,h)}
  else words(x,s.visual,W,H*.25);
  if(s.line)words(x,s.speaker+': '+s.line,W,H*.76)}
 
+function loadClip(f,level,out){return new Promise((ok,no)=>{const v=document.createElement('video');v.playsInline=true;v.preload='auto';
+ v.onloadeddata=()=>{const g=ac.createGain();g.gain.value=level;ac.createMediaElementSource(v).connect(g).connect(out);ok(v)};
+ v.onerror=()=>no(Error('This phone cannot read that video clip.'));v.src=URL.createObjectURL(f);v.load()})}
+const clipSeconds=f=>new Promise(ok=>{const v=document.createElement('video');v.onloadedmetadata=()=>{ok(v.duration);URL.revokeObjectURL(v.src)};v.onerror=()=>ok(4);v.src=URL.createObjectURL(f)});
 function halt(){run++;TTS?.cancel();ac?.close();ac=null}
 async function play(record,from=0){
  if(!P.shots.length)return say('Make a storyboard first.');
@@ -140,14 +145,15 @@ async function play(record,from=0){
   if(P.music){const m=await clip(P.music),g=ac.createGain();g.gain.value=.2;m.loop=true;m.connect(g).connect(out);m.start()}
   for(const s of P.shots.slice(from)){
    if(me!==run)return;
-   const img=s.img&&await createImageBitmap(s.img);let sec=+s.sec||4,talking=false;
+   const v=s.video&&await loadClip(s.video,s.audio?.3:1,out);const img=v||s.img&&await createImageBitmap(s.img);let sec=v&&isFinite(v.duration)?v.duration:+s.sec||4,talking=false;
    if(s.audio){const a=await clip(s.audio);a.connect(out);const cut=Math.min(+s.trim||0,a.buffer.duration);a.start(0,cut);sec=Math.max(sec,a.buffer.duration-cut)}
    else if(!record&&s.line&&TTS){
     const u=new SpeechSynthesisUtterance(s.line),c=P.cast.find(c=>c.name===s.speaker)||{};
     u.lang=$('#lang').value;u.pitch=+c.pitch||1;u.rate=+c.rate||1;const v=TTS.getVoices().find(v=>v.name===c.voice);if(v)u.voice=v;
     talking=true;u.onend=u.onerror=()=>talking=false;TTS.speak(u)}
-   effects(out,s,sec);const start=performance.now();let t=0;
+   effects(out,s,sec);if(v)await v.play();const start=performance.now();let t=0;
    while(me===run&&(t<sec||(talking&&t<sec+15))){frame(x,img,s,Math.min(t/sec,1));await new Promise(requestAnimationFrame);t=(performance.now()-start)/1000}
+   if(v){v.pause();URL.revokeObjectURL(v.src)}
   }
   if(me===run){rec?.stop();halt();say(record?'Video saved to your downloads.':'Finished.')}
  }catch(e){if(me===run){halt();say('Playback failed: '+e.message)}}
@@ -188,7 +194,7 @@ async function voice(s){
  const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData;if(!d)throw Error('No audio came back.');
  s.audio=toAudio(d);s.trim='';await save()}
 async function makeVoices(list){let n=0;try{for(const s of list){say('Making voice '+(n+1)+'…');await voice(s);n++}say(n+' voice(s) added.')}catch(e){say(`${n} made, then: ${e.message}`)}draw()}
-async function length(s){let d=+s.sec||4;if(s.audio){const c=new AudioContext();d=Math.max(d,(await c.decodeAudioData(await s.audio.arrayBuffer())).duration-(+s.trim||0));c.close()}return d}
+async function length(s){let d=s.video?await clipSeconds(s.video):+s.sec||4;if(s.audio){const c=new AudioContext();d=Math.max(d,(await c.decodeAudioData(await s.audio.arrayBuffer())).duration-(+s.trim||0));c.close()}return d}
 async function srt(){
  const f=t=>new Date(t*1000).toISOString().slice(11,23).replace('.',',');let t=0,n=0,out='';
  for(const s of P.shots){const d=await length(s);if(s.line)out+=`${++n}\n${f(t)} --> ${f(t+d)}\n${s.speaker}: ${s.line}\n\n`;t+=d}
@@ -207,6 +213,6 @@ draw=function(){baseDraw();
   btn('Make AI voice',()=>makeVoices([s])),btn('Duplicate',()=>{P.shots.splice(n+1,0,{...s});save();draw()})))});
  $('#line').replaceChildren(...P.shots.map((s,n)=>{const b=btn(String(n+1),()=>play(false,n));b.style.flex=`${+s.sec||4} 0 44px`;return b}))};
 if(TTS)TTS.onvoiceschanged=draw;draw();
-$('#status').innerHTML='<h3>Working</h3><p>Storyboard, cast, chapter and manga panel import, camera moves, simple music and effects, shot timeline, voice trimming, subtitle file, video export.</p><h3>Depends on your Gemini plan</h3><p>AI voices. Free limits are small.</p><h3>Not available here</h3><p>AI pictures, character animation, lip sync, AI music, voice emotion control, automatic links to other studios.</p>';
+$('#status').innerHTML='<h3>Working</h3><p>Storyboard, cast, chapter and manga panel import, video clips on shots, camera moves, simple music and effects, shot timeline, voice trimming, subtitle file, video export.</p><h3>Depends on your Gemini plan</h3><p>AI voices. Free limits are small.</p><h3>Not available here</h3><p>AI pictures, character animation, lip sync, AI music, voice emotion control, automatic links to other studios.</p>';
 </script>
 </body></html>
