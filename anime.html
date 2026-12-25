@@ -75,7 +75,7 @@ async function api(path,body){
  const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);return j}
 async function models(){
  const odd=n=>+/lite|preview|exp/.test(n);
- const list=(await api('models?pageSize=200')).models.filter(m=>m.supportedGenerationMethods.includes('generateContent')&&/flash/.test(m.name)&&!/image|tts|audio|live/.test(m.name)).map(m=>m.name).reverse().sort((a,b)=>odd(a)-odd(b));
+ const list=(await api('models?pageSize=200')).models.filter(m=>(!m.supportedGenerationMethods||m.supportedGenerationMethods.includes('generateContent'))&&/flash/.test(m.name)&&!/image|tts|audio|live/.test(m.name)).map(m=>m.name).reverse().sort((a,b)=>odd(a)-odd(b));
  $('#model').replaceChildren(...list.map(n=>el('option',{value:n,textContent:n.replace('models/','')})))}
 async function gemini(prompt){
  if(!$('#model').value)await models();
