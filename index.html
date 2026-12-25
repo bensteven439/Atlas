@@ -215,3 +215,13 @@ if(navigator.permissions)navigator.permissions.query({name:'microphone'}).then(p
 })();
 </script>
 </body></html>
+<script>
+const openAnime = e => {
+  if (e.type === 'keydown' && e.key !== 'Enter') return;
+  const boxes = [...document.querySelectorAll('input,textarea')];
+  if (boxes.some(b => /^\s*(open )?anime studio\s*$/i.test(b.value)))
+    location.href = 'anime.html';
+};
+addEventListener('keydown', openAnime, true);
+addEventListener('click', openAnime, true);
+</script>
