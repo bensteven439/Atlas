@@ -126,7 +126,7 @@ function frame(x,img,s,k){
  if(s.line)words(x,s.speaker+': '+s.line,W,H*.76)}
 
 function halt(){run++;TTS?.cancel();ac?.close();ac=null}
-async function play(record){
+async function play(record,from=0){
  if(!P.shots.length)return say('Make a storyboard first.');
  halt();const me=run,cv=$('#cv'),x=cv.getContext('2d');[cv.width,cv.height]=$('#fmt').value.split('x').map(Number);
  ac=new AudioContext();const out=ac.createGain();out.connect(ac.destination);let rec;
@@ -138,10 +138,10 @@ async function play(record){
    rec.start();say('Exporting. Keep this screen open.')}
   const clip=async f=>{const s=ac.createBufferSource();s.buffer=await ac.decodeAudioData(await f.arrayBuffer());return s};
   if(P.music){const m=await clip(P.music),g=ac.createGain();g.gain.value=.2;m.loop=true;m.connect(g).connect(out);m.start()}
-  for(const s of P.shots){
+  for(const s of P.shots.slice(from)){
    if(me!==run)return;
    const img=s.img&&await createImageBitmap(s.img);let sec=+s.sec||4,talking=false;
-   if(s.audio){const a=await clip(s.audio);a.connect(out);a.start();sec=Math.max(sec,a.buffer.duration)}
+   if(s.audio){const a=await clip(s.audio);a.connect(out);const cut=Math.min(+s.trim||0,a.buffer.duration);a.start(0,cut);sec=Math.max(sec,a.buffer.duration-cut)}
    else if(!record&&s.line&&TTS){
     const u=new SpeechSynthesisUtterance(s.line),c=P.cast.find(c=>c.name===s.speaker)||{};
     u.lang=$('#lang').value;u.pitch=+c.pitch||1;u.rate=+c.rate||1;const v=TTS.getVoices().find(v=>v.name===c.voice);if(v)u.voice=v;
@@ -166,4 +166,47 @@ if($('#key').value)$('#key').onchange();
 if(TTS)TTS.onvoiceschanged=draw;
 tab('story');
 store('readonly').then(st=>{const r=st.get('project');r.onsuccess=()=>{P=r.result||P;for(const id of kept)if(P[id]!==undefined)$('#'+id)[prop(id)]=P[id];draw()}});
-</script></body></html>
+</script><style>#msg{position:fixed;bottom:8px;left:8px;right:8px;margin:0;padding:10px;background:#272046;border-radius:10px;z-index:9}#msg:empty{display:none}#line{display:flex;gap:2px;overflow-x:auto;margin:8px 0}body{padding-bottom:90px}</style>
+<script>
+const VOICES=['Kore','Puck','Charon','Fenrir','Leda','Aoede','Orus','Zephyr'];let speakers;
+async function tryModels(names,body){let err=Error('No suitable model for this key.');for(const n of names.slice(0,3)){try{return await api(n+':generateContent',body)}catch(e){err=e}}throw err}
+PROVIDERS.storyboard=async prompt=>{
+ if(!$('#model').value)await models();const first=$('#model').value;
+ const j=await tryModels([first,...[...$('#model').options].map(o=>o.value).filter(n=>n!==first)],{contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}});
+ return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''))};
+function toAudio({data,mimeType}){
+ const raw=Uint8Array.from(atob(data),c=>c.charCodeAt(0));if(!/l16|pcm/i.test(mimeType))return new Blob([raw],{type:mimeType});
+ const rate=+(/rate=(\d+)/.exec(mimeType)?.[1]||24000),h=new DataView(new ArrayBuffer(44));
+ const t=(o,s)=>[...s].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0))),n=(o,v)=>h.setUint32(o,v,true),m=(o,v)=>h.setUint16(o,v,true);
+ t(0,'RIFF');n(4,36+raw.length);t(8,'WAVEfmt ');n(16,16);m(20,1);m(22,1);n(24,rate);n(28,rate*2);m(32,2);m(34,16);t(36,'data');n(40,raw.length);
+ return new Blob([h,raw],{type:'audio/wav'})}
+async function voice(s){
+ if(!s.line)throw Error('Add dialogue to this shot first.');
+ if(!speakers)speakers=(await api('models?pageSize=200')).models.map(m=>m.name).filter(n=>/tts/.test(n)).reverse().sort((a,b)=>/preview/.test(a)-/preview/.test(b));
+ const i=P.cast.findIndex(c=>c.name===s.speaker);
+ const j=await tryModels(speakers,{contents:[{role:'user',parts:[{text:s.line}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:P.cast[i]?.ai||VOICES[(i+1)%VOICES.length]}}}}});
+ const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData;if(!d)throw Error('No audio came back.');
+ s.audio=toAudio(d);s.trim='';await save()}
+async function makeVoices(list){let n=0;try{for(const s of list){say('Making voice '+(n+1)+'…');await voice(s);n++}say(n+' voice(s) added.')}catch(e){say(`${n} made, then: ${e.message}`)}draw()}
+async function length(s){let d=+s.sec||4;if(s.audio){const c=new AudioContext();d=Math.max(d,(await c.decodeAudioData(await s.audio.arrayBuffer())).duration-(+s.trim||0));c.close()}return d}
+async function srt(){
+ const f=t=>new Date(t*1000).toISOString().slice(11,23).replace('.',',');let t=0,n=0,out='';
+ for(const s of P.shots){const d=await length(s);if(s.line)out+=`${++n}\n${f(t)} --> ${f(t+d)}\n${s.speaker}: ${s.line}\n\n`;t+=d}
+ el('a',{href:URL.createObjectURL(new Blob([out])),download:'atlas-episode.srt'}).click()}
+function many(label,accept,fn){const i=el('input',{type:'file',accept,multiple:true});i.onchange=async()=>{await fn([...i.files]);i.value=''};return el('label',{},label,i)}
+$('#story').prepend(
+ many('Import chapter (.txt)','.txt,text/plain',async([f])=>{const t=$('#text');t.value=await f.text();t.onchange({target:t})}),
+ many('Import manga panels (one shot each)','image/*',async files=>{
+  files.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  P.shots.push(...files.map(img=>({visual:'Manga panel',speaker:'',line:'',camera:'push in',mood:'calm',sfx:'none',sec:4,img})));await save();draw();say(files.length+' panels added to Shots.')}));
+$('#music').before(el('div',{id:'line'}),el('div',{className:'row'},btn('Make missing AI voices',()=>makeVoices(P.shots.filter(s=>s.line&&!s.audio))),btn('Save subtitles',srt)));
+const baseDraw=draw;
+draw=function(){baseDraw();
+ [...$('#cast').children].forEach((card,i)=>card.append(pick(P.cast[i],'ai','AI voice',[['','Automatic'],...VOICES.map(v=>[v])])));
+ [...$('#shots').children].forEach((card,n)=>{const s=P.shots[n];card.append(field(s,'trim','Skip seconds at start of voice'),el('div',{className:'row'},
+  btn('Make AI voice',()=>makeVoices([s])),btn('Duplicate',()=>{P.shots.splice(n+1,0,{...s});save();draw()})))});
+ $('#line').replaceChildren(...P.shots.map((s,n)=>{const b=btn(String(n+1),()=>play(false,n));b.style.flex=`${+s.sec||4} 0 44px`;return b}))};
+if(TTS)TTS.onvoiceschanged=draw;draw();
+$('#status').innerHTML='<h3>Working</h3><p>Storyboard, cast, chapter and manga panel import, camera moves, simple music and effects, shot timeline, voice trimming, subtitle file, video export.</p><h3>Depends on your Gemini plan</h3><p>AI voices. Free limits are small.</p><h3>Not available here</h3><p>AI pictures, character animation, lip sync, AI music, voice emotion control, automatic links to other studios.</p>';
+</script>
+</body></html>
