@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
         }, 900);
     }
     private boolean fromOrb;
-    void orbListen() { fromOrb = true; if (ear != null) finishListening(); else startListening(); }
+    void orbListen() { ClapService.busyUntil = android.os.SystemClock.elapsedRealtime() + 15000; fromOrb = true; if (ear != null) finishListening(); else startListening(); }
     private TextToSpeech tts;
     private boolean ready;
     private ValueCallback<android.net.Uri[]> picker;
