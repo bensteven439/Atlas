@@ -206,7 +206,7 @@ $('impfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
 drawConvos();
 function clearChat(){if(confirm('Delete chat history?')){chat=[];put('chat',chat);draw()}}
 function add(role,text){chat.push({role,text});chat=chat.slice(-200);put('chat',chat);bubble(text,role)}
-function reply(t){add('model',t);if(cfg.talk)Native.speakAs(t,cfg.look==='jarvis',cfg.jv||0)}
+function reply(t){add('model',t);if(cfg.talk||document.hidden)Native.speakAs(t,cfg.look==='jarvis',cfg.jv||0)}
 let fromVoice=false,voiceTurn=false;
 function spoke(){state('');if(cfg.convo&&voiceTurn&&!document.hidden&&$('panel').hidden&&!document.body.classList.contains('chess')&&!document.body.classList.contains('writing'))listen()}
 function hearing(t){clearTimeout(captionTimer);$('caption').textContent=t;$('text').value=t}
@@ -610,6 +610,9 @@ function phone(s){
  if(m=s.match(/^(?:open|go to|launch) (.+?)[, ]+(?:(?:and|then) )*(?:(?:in|on) (?:the )?search(?: ?bar| box)?[, ]+)?(?:types?|typed|search(?: for)?|look for|write)(?:(?: (?:in|on|into))? (?:the )?search(?: ?bar| box)?(?: for)?| in)? (.+)$/)){searchIn(m[1],m[2]);return true}
  if(m=s.match(new RegExp('^search(?: for)? (.+) (?:on|in) '+APPWORD+'$'))){searchIn(m[2],m[1]);return true}
  if(m=s.match(/^(?:in (?:the )?search(?: ?bar| box)?[, ]+)?type(?:(?: in)? (?:the )?search(?: ?bar| box)?)? (.+)$/)){searchIn(lastSite,m[1]);return true}
+ if(s==='audio analysis'){const k=(cfg.extra||[]).find(k=>/audd/i.test(k.name));if(!k){reply('Add your AudD key in Settings first, named audd.');return true}state('processing');note('Listening for 10 seconds...');Native.identify(k.key);return true}
+ if(/^(stop|pause)( the)? (music|song|playing)$/.test(s)){Native.stopMusic();note('Music stopped.');return true}
+ if(m=s.match(/^play(?: me)? (?!.*\b(?:chess|game)\b)(.+)/)){const r=Native.play(m[1]);if(r==='permission')reply('Allow music access, then ask again.');else if(r==='none')searchIn('youtube',m[1]);else note(r==='error'?'I could not read your music.':r);return true}
  if(planner(s))return true;
  if(/^(show|start|bring up|turn on|enable)( me)?( the| my)? (floating )?(orb|bubble)$/.test(s)){reply(Native.orb(true)?'Floating orb on. Tap it to talk, hold it to remove it.':'Allow Atlas to display over other apps, then ask me again.');return true}
  if(/^(hide|stop|remove|turn off|disable)( the| my)? (floating )?(orb|bubble)$/.test(s)){Native.orb(false);reply('Floating orb off.');return true}
@@ -759,7 +762,7 @@ async function ask(body){
  throw last;
 }
 let current='';
-function state(s){current=s;document.body.classList.remove('listening','processing','speaking','error','offline');const c=navigator.onLine?s:'offline';if(c)document.body.classList.add(c);status()}
+function state(s){current=s;Native.orbState(s||'');document.body.classList.remove('listening','processing','speaking','error','offline');const c=navigator.onLine?s:'offline';if(c)document.body.classList.add(c);status()}
 function status(){
  $('status').textContent=!navigator.onLine?'Offline':({listening:'Listening... say "I\'m done" or pause to send',processing:'Thinking...',speaking:'Speaking...',error:'Something went wrong. See Chat.'})[current]||'Tap the orb to speak';
  $('hud').textContent='';[['Network',navigator.onLine?'Online':'Offline'],['Model',cfg.model],['Memories',cfg.useMem?mems.length:'Off'],['Messages',chat.length]].forEach(([k,v])=>{const d=document.createElement('div');d.textContent=k+': '+v;$('hud').append(d)})}
@@ -772,4 +775,6 @@ net();draw();apply();
 $('draft').value=load('novel','');$('draft').oninput=()=>put('novel',$('draft').value);
 new MutationObserver(()=>{const last=$('chat').lastElementChild;if(!last)return;$('caption').textContent=last.textContent;clearTimeout(captionTimer);captionTimer=setTimeout(()=>$('caption').textContent='',12000)}).observe($('chat'),{childList:true});
 $('side').onchange=$('tc').onchange=$('custom').onchange=newGame;$('level').onchange=()=>{if(g)keep();playerCards()};
+function songFound(o){state('');let r;try{r=JSON.parse(o).result}catch(e){}if(!r)return reply('I could not identify that song.');reply('That is '+r.title+' by '+r.artist+'.');const b=document.createElement('button');b.textContent='Open on YouTube';b.onclick=()=>searchIn('youtube',r.title+' '+r.artist);$('chat').append(b)}
+$('file').addEventListener('change',e=>{for(const f of e.target.files)if(/^(audio|video)\//.test(f.type)){const p=document.createElement(f.type.split('/')[0]);p.src=URL.createObjectURL(f);p.controls=p.autoplay=true;p.style.width='100%';$('chat').append(p)}},true);
 </script></body></html>
