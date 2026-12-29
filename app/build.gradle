@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.atlas.assistant'
+    compileSdk 35
+    // One permanent key, so later updates install over this app
+    signingConfigs { debug { storeFile file('atlas.keystore'); storePassword 'atlasbuild'; keyAlias 'atlas'; keyPassword 'atlasbuild' } }
+    defaultConfig {
+        applicationId 'com.atlas.assistant2'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '1.0'
+    }
+}
+
+// Chess rules (BSD) and the Stockfish engine (GPLv3) are downloaded at build time and packed into the app.
+[
+    'chess.min.js': 'https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js',
+    'stockfish.js': 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js'
+].each { name, url ->
+    def target = file("src/main/assets/$name")
+    if (!target.exists()) target.bytes = new URL(url).bytes
+}
