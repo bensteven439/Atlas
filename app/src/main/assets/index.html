@@ -70,7 +70,7 @@ body:not(.chatting):not(.chess):not(.writing):not(.settings) #stage{flex:1;displ
 #evbar b{position:absolute;left:0;right:0;bottom:2px;font-size:8px;text-align:center;color:#fff;mix-blend-mode:difference}#game.rv>#brow{display:none}
 body.serious #stage{filter:hue-rotate(155deg) saturate(1.7)}
 </style></head><body>
-<header><b id="title">ATLAS</b><span id="net" class="note"></span><button onclick="Native.stop()">Stop voice</button><button onclick="document.body.classList.toggle('chatting')">Chat</button><button onclick="chess()">Chess</button><button onclick="toggle()">Settings</button></header>
+<header><b id="title">ATLAS</b><span id="net" class="note"></span><button onclick="Native.stop()">Stop voice</button><button onclick="document.body.classList.toggle('chatting')">Chat</button><button onclick="chess()">Chess</button><button onclick="toggle()">Settings</button><button onclick="hub('Home')">Dashboard</button></header>
 <button id="gear" aria-label="Settings" onclick="toggle()">&#9881;</button>
 <section id="write"><button onclick="home()">Home</button> <button onclick="helpWrite()">Check my writing</button> <button onclick="Native.share($('draft').value)">Share</button><p><textarea id="draft" rows="14" placeholder="Write your story or character profile here"></textarea></p><p id="feedback" role="status"></p></section>
 <section id="stage"><h2 id="hello"></h2><button id="orbBox" aria-label="Speak to Atlas" onclick="listen()"><span class="ring r2"></span><span class="ring"></span><span id="core"></span></button><div id="status" class="note" role="status"></div><p id="caption" role="status"></p><div id="hud"></div><button onclick="pick()">Add File</button></section>
@@ -125,7 +125,7 @@ body.serious #stage{filter:hue-rotate(155deg) saturate(1.7)}
 <script>
 const $=id=>document.getElementById(id);
 function load(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}
-function put(k,v){localStorage.setItem(k,JSON.stringify(v))}
+var syncT;function put(k,v){localStorage.setItem(k,JSON.stringify(v));clearTimeout(syncT);syncT=setTimeout(()=>Native.driveSave(snapshot()),3000)}
 let cfg=Object.assign({key:'',model:'gemini-3.8-flash',backupModel:'gemini-3.5-flash-lite',talk:true,look:'siri',rate:1,useMem:true,start:'',convo:false},load('cfg',{})),chat=load('chat',[]),mems=load('mems',[]),busy=false;
 
 function bubble(t,c){const d=document.createElement('div');d.className='m '+c;d.textContent=t;$('chat').append(d);$('chat').scrollTop=1e9;return d}
@@ -206,7 +206,7 @@ $('impfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
 drawConvos();
 function clearChat(){if(confirm('Delete chat history?')){chat=[];put('chat',chat);draw()}}
 function add(role,text){chat.push({role,text});chat=chat.slice(-200);put('chat',chat);bubble(text,role)}
-function reply(t){add('model',t);if(cfg.talk||document.hidden)Native.speakAs(t,cfg.look==='jarvis',cfg.jv||0)}
+function reply(t){add('model',t);if(!cfg.mute&&(cfg.talk||document.hidden))Native.speakAs(t,cfg.look==='jarvis',cfg.jv||0)}
 let fromVoice=false,voiceTurn=false;
 function spoke(){state('');if(cfg.convo&&voiceTurn&&!document.hidden&&$('panel').hidden&&!document.body.classList.contains('chess')&&!document.body.classList.contains('writing'))listen()}
 function hearing(t){clearTimeout(captionTimer);$('caption').textContent=t;$('text').value=t}
@@ -613,6 +613,11 @@ function phone(s){
  if(s==='audio analysis'){const k=(cfg.extra||[]).find(k=>/audd/i.test(k.name));if(!k){reply('Add your AudD key in Settings first, named audd.');return true}state('processing');note('Listening for 10 seconds...');Native.identify(k.key);return true}
  if(/^(stop|pause)( the)? (music|song|playing)$/.test(s)){Native.stopMusic();note('Music stopped.');return true}
  if(m=s.match(/^play(?: me)? (?!.*\b(?:chess|game)\b)(.+)/)){const r=Native.play(m[1]);if(r==='permission')reply('Allow music access, then ask again.');else if(r==='none')searchIn('youtube',m[1]);else note(r==='error'?'I could not read your music.':r);return true}
+ if(m=s.match(/^(?:save (?:a )?note|note)[:, ]+(.+)/)){jots.push(m[1]);put('jots',jots);reply('I have saved your note.');return true}
+ if(s==='show notes'){reply(jots.join('\n')||'No notes yet.');return true}
+ if(/^(open |show )?dashboard$/.test(s)){hub('Home');return true}
+ if(/^(check|read|show)( me)?( my)? (messages|notifications)$/.test(s)){const t=Native.notifications(/mess/.test(s));note(t);if(!cfg.mute)Native.speak(t);return true}
+ if(m=s.match(/^(?:call|dial) (?!me\b)(.+)/)){note(Native.call(m[1]));return true}
  if(planner(s))return true;
  if(/^(show|start|bring up|turn on|enable)( me)?( the| my)? (floating )?(orb|bubble)$/.test(s)){reply(Native.orb(true)?'Floating orb on. Tap it to talk, hold it to remove it.':'Allow Atlas to display over other apps, then ask me again.');return true}
  if(/^(hide|stop|remove|turn off|disable)( the| my)? (floating )?(orb|bubble)$/.test(s)){Native.orb(false);reply('Floating orb off.');return true}
@@ -687,7 +692,7 @@ function act(out){let a;try{a=JSON.parse(out.replace(/```(json)?/g,'').trim())}c
 function onVoice(t){fromVoice=true;$('text').value=t;send()}
 
 async function send(){
- const t=$('text').value.trim();if(!t||busy)return;$('text').value='';if(!fromVoice)alts=[];voiceTurn=fromVoice;fromVoice=false;add('user',t);
+ const t=$('text').value.trim();if(!t||busy)return;hist=hist.concat(new Date().toLocaleTimeString()+'  '+t).slice(-50);put('hist',hist);$('text').value='';if(!fromVoice)alts=[];voiceTurn=fromVoice;fromVoice=false;add('user',t);
  if(/^(?:(?:atlas|jarvis)[,.! ]+)?(?:open |show )?(?:my )?(?:files|folders)[.!]?$/i.test(t)){Native.files();return}
  if(command(t))return;
  const r=t.match(/^(?:(?:(?:hey|ok|okay)[, ]+)?(?:atlas|jarvis)[,.!? ]+)?remember\s+(?:that\s+)?(.+)/i);
@@ -777,4 +782,22 @@ new MutationObserver(()=>{const last=$('chat').lastElementChild;if(!last)return;
 $('side').onchange=$('tc').onchange=$('custom').onchange=newGame;$('level').onchange=()=>{if(g)keep();playerCards()};
 function songFound(o){state('');let r;try{r=JSON.parse(o).result}catch(e){}if(!r)return reply('I could not identify that song.');reply('That is '+r.title+' by '+r.artist+'.');const b=document.createElement('button');b.textContent='Open on YouTube';b.onclick=()=>searchIn('youtube',r.title+' '+r.artist);$('chat').append(b)}
 $('file').addEventListener('change',e=>{for(const f of e.target.files)if(/^(audio|video)\//.test(f.type)){const p=document.createElement(f.type.split('/')[0]);p.src=URL.createObjectURL(f);p.controls=p.autoplay=true;p.style.width='100%';$('chat').append(p)}},true);
+let hist=load('hist',[]),tab='Home';
+function snapshot(){return JSON.stringify({chat,mems,rem,todo,jots,convos,skills,novel:$('draft').value})}
+function fromDrive(t){$('hub').hidden=true;$('imp').value=t;restore()}
+const el=(t,x,f)=>{const e=document.createElement(t);if(x)e.textContent=x;if(f)e.onclick=f;return e};
+document.body.insertAdjacentHTML('beforeend',`<style>#hub{position:fixed;inset:0;overflow:auto;padding:14px;z-index:50;background:radial-gradient(circle at top,#0b2a4a,#030914);color:#dff}#hub[hidden]{display:none}#hubNav{display:flex;flex-wrap:wrap;gap:6px}.card{background:#ffffff12;border:1px solid #4cf4;border-radius:14px;padding:12px;margin:8px 0;backdrop-filter:blur(8px);box-shadow:0 0 14px #28c8ff33}.hud{width:90px;height:90px;border-radius:50%;border:3px dashed #28c8ff;margin:14px auto;animation:spin 8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}@media(min-width:700px){#hub{padding-left:170px}#hubNav{position:fixed;left:10px;top:14px;flex-direction:column;width:140px}}</style><div id="hub" hidden><div id="hubNav"></div><div id="hubBody"></div></div>`);
+for(const n of['Home','Memory','Tasks','Voice','Settings','Close'])$('hubNav').append(el('button',n,()=>{if(n==='Close'||n==='Settings'){$('hub').hidden=true;if(n==='Settings'&&$('panel').hidden)toggle()}else hub(n)}));
+function hub(t){tab=t||tab;$('hub').hidden=false;const b=$('hubBody');b.textContent='';
+ const card=(x,...k)=>{const d=el('div',x);d.className='card';d.append(el('br'),...k);return d};
+ const btn=(x,f)=>el('button',x,()=>{f();if(!$('hub').hidden)hub()});
+ const ask=(l,v,f)=>{const x=prompt(l,v);if(x&&x.trim())f(x.trim())};
+ if(tab==='Home'){const ring=el('div');ring.className='hud';b.append(ring,card(jots.length+' notes, '+todo.filter(x=>!x.done).length+' open tasks, '+rem.length+' reminders'),card('Google Drive: jarvis_data.json',btn('Connect',()=>Native.driveConnect(snapshot())),btn('Load from Drive',()=>Native.driveLoad())))}
+ if(tab==='Memory'){const q=el('input'),list=el('div');q.placeholder='Search notes and memory';
+  const draw=()=>{list.textContent='';for(const[a,k,n]of[[jots,'jots','Note'],[mems,'mems','Memory']])a.forEach((x,i)=>{if(x.toLowerCase().includes(q.value.toLowerCase()))list.append(card(n+': '+x,btn('Edit',()=>ask('Edit',x,v=>{a[i]=v;put(k,a)})),btn('Delete',()=>{if(confirm('Delete this?')){a.splice(i,1);put(k,a)}})))})};
+  q.oninput=draw;b.append(btn('Add note',()=>ask('New note','',v=>{jots.push(v);put('jots',jots)})),q,list);draw()}
+ if(tab==='Tasks'){const save=()=>put('todo',todo);b.append(btn('Add task',()=>ask('New task','',v=>{todo.push({text:v,done:false});save()})));
+  for(const x of[...todo].sort((a,c)=>(a.done-c.done)||((a.p||2)-(c.p||2))))b.append(card((x.done?'✓ ':'')+['','High','Normal','Low'][x.p||2]+': '+x.text,btn('Done',()=>{x.done=!x.done;save()}),btn('Priority',()=>{x.p=(x.p||2)%3+1;save()}),btn('Delete',()=>{todo.splice(todo.indexOf(x),1);save()})))}
+ if(tab==='Voice'){b.append(card('Voice console',btn('Push to talk',()=>{$('hub').hidden=true;listen()}),btn(cfg.mute?'Unmute':'Mute',()=>{cfg.mute=!cfg.mute;put('cfg',cfg);Native.stop()}),btn(cfg.wake?'Wake word: on':'Wake word: off',()=>{cfg.wake=!cfg.wake;put('cfg',cfg);Native.wake(!!cfg.wake)})));for(const x of[...hist].reverse())b.append(card(x))}}
+if(cfg.wake)Native.wake(true);
 </script></body></html>
