@@ -10,12 +10,20 @@ android {
         targetSdk 34
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
         versionName '1.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
+}
+
+// Offline speech engine (Apache 2.0) for the wake words
+dependencies {
+    implementation 'net.java.dev.jna:jna:5.13.0@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.47@aar'
 }
 
 // Chess rules (BSD) and the Stockfish engine (GPLv3) are downloaded at build time and packed into the app.
 [
     'chess.min.js': 'https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js',
+    'model.zip': 'https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip',
     'stockfish.js': 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js'
 ].each { name, url ->
     def target = file("src/main/assets/$name")
