@@ -17,6 +17,9 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private WebView web;
+    static MainActivity live;
+    private boolean fromOrb;
+    void orbListen() { fromOrb = true; if (ear != null) finishListening(); else startListening(); }
     private TextToSpeech tts;
     private boolean ready;
     private ValueCallback<android.net.Uri[]> picker;
@@ -81,7 +84,7 @@ public class MainActivity extends Activity {
         r.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle b) { if (r == ear) js("state('listening')"); }
             @Override public void onBeginningOfSpeech() { if (r == ear) timer.removeCallbacks(quiet); }
-            @Override public void onRmsChanged(float level) {}
+            @Override public void onRmsChanged(float level) { FloatingOrb.level(level); }
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {}
             @Override public void onEvent(int type, Bundle b) {}
@@ -127,6 +130,12 @@ public class MainActivity extends Activity {
         said.setLength(0);
         js("state('')");
         if (text.isEmpty()) return;
+        boolean orb = fromOrb;
+        fromOrb = false;
+        if (orb && text.toLowerCase().matches("(open )?(the )?(jarvis|atlas) app[.!]?")) {
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            return;
+        }
         ArrayList<String> list = new ArrayList<>();
         if (parts == 1 && alternatives != null) for (String a : alternatives) list.add(a.replaceAll(DONE, ""));
         else list.add(text);
@@ -178,6 +187,8 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        live = this;
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<android.net.Uri[]> done, FileChooserParams p) {
                 if (picker != null) picker.onReceiveValue(null);
@@ -317,6 +328,17 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void speak(String text) { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas"); }
         @JavascriptInterface public void stop() { tts.stop(); }
+        @JavascriptInterface public void orbState(String s) { runOnUiThread(() -> { FloatingOrb.react(s); Music.duck(s.equals("listening") || s.equals("speaking")); }); }
+        @JavascriptInterface public String play(String q) {
+            String p = android.os.Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE";
+            if (checkSelfPermission(p) != 0) { runOnUiThread(() -> requestPermissions(new String[]{p}, 7)); return "permission"; }
+            return Music.play(MainActivity.this, q);
+        }
+        @JavascriptInterface public void stopMusic() { Music.stop(); }
+        @JavascriptInterface public void identify(String key) {
+            runOnUiThread(() -> { stopEar(); Music.stop(); });
+            new Thread(() -> ui("songFound(" + JSONObject.quote(Music.identify(MainActivity.this, key)) + ")")).start();
+        }
         @JavascriptInterface public void speakAs(String text, boolean british, int n) {
             try {
                 java.util.TreeMap<String, android.speech.tts.Voice> gb = new java.util.TreeMap<>();
@@ -425,5 +447,5 @@ public class MainActivity extends Activity {
 
     private void js(String code) { web.evaluateJavascript(code, null); }
 
-    @Override protected void onDestroy() { stopEar(); tts.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { live = null; stopEar(); tts.shutdown(); super.onDestroy(); }
 }
