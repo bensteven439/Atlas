@@ -69,6 +69,7 @@ body:not(.chatting):not(.chess):not(.writing):not(.settings) #stage{flex:1;displ
 #evbar{flex:0 0 18px;position:relative;background:#3b3b3b;overflow:hidden}#evbar i{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f1f1f1;transition:height .4s}#evbar.flip i{bottom:auto;top:0}
 #evbar b{position:absolute;left:0;right:0;bottom:2px;font-size:8px;text-align:center;color:#fff;mix-blend-mode:difference}#game.rv>#brow{display:none}
 body.serious #stage{filter:hue-rotate(155deg) saturate(1.7)}
+body.speaking #core{animation:talk .6s ease-in-out infinite alternate}@keyframes talk{to{box-shadow:0 0 0 20px #3fb3,0 0 60px 30px #3fb5}}
 </style></head><body>
 <header><b id="title">ATLAS</b><span id="net" class="note"></span><button onclick="Native.stop()">Stop voice</button><button onclick="document.body.classList.toggle('chatting')">Chat</button><button onclick="chess()">Chess</button><button onclick="toggle()">Settings</button><button onclick="hub('Home')">Dashboard</button></header>
 <button id="gear" aria-label="Settings" onclick="toggle()">&#9881;</button>
@@ -76,7 +77,7 @@ body.serious #stage{filter:hue-rotate(155deg) saturate(1.7)}
 <section id="stage"><h2 id="hello"></h2><button id="orbBox" aria-label="Speak to Atlas" onclick="listen()"><span class="ring r2"></span><span class="ring"></span><span id="core"></span></button><div id="status" class="note" role="status"></div><p id="caption" role="status"></p><div id="hud"></div><button onclick="pick()">Add File</button></section>
 <main id="chat"></main>
 <section id="game">
-<div id="card"><div id="face"></div><div id="bubble"><div id="who"></div><p id="advice" role="status"></p></div></div>
+<p id="taken" class="note"></p><div id="card"><div id="face"></div><div id="bubble"><div id="who"></div><p id="advice" role="status"></p></div></div>
 <div id="report" hidden></div>
 <div id="opening" class="note"></div>
 <div id="playerbar"><div id="oppcard" class="playercard"><b id="oppname">Atlas opponent</b><small id="oppmeta">Engine coach</small></div><div id="youcard" class="playercard"><b id="youname">You</b><small id="youmeta">White · Human</small></div></div>
@@ -85,7 +86,7 @@ body.serious #stage{filter:hue-rotate(155deg) saturate(1.7)}
 <div id="brow"><div id="evbar" role="img" aria-label="Evaluation"><i></i><b></b></div><div id="sq"></div></div><div id="promo" hidden></div>
 <div class="row"><span id="turn" role="status"></span><span id="c1" class="clock"></span></div>
 <nav id="nav"><button onclick="chess()">Close</button><button onclick="$('opts').hidden=!$('opts').hidden">Options</button><button onclick="gameReview()">Review</button><button onclick="explain()">Explain</button><button onclick="step(-1)">&#8249; Back</button><button onclick="step(1)">Forward &#8250;</button></nav>
-<div id="opts" hidden><p><select id="coach" aria-label="Coach"></select> <label><input id="voice" type="checkbox" style="width:auto"> Coach voice</label></p><div id="chess-custom"><label>Board <select id="boardTheme"><option value="blue">Atlas Slate</option><option value="green">Green</option><option value="wood">Wood</option><option value="pink">Pink</option></select></label><label>Pieces <select id="pieceTheme"><option value="classic">Classic</option><option value="clean">Clean Unicode</option></select></label></div><p id="coachline">Coach profiles are chess-inspired game personas; ratings are shown only when verified.</p>
+<div id="opts" hidden><p><input id="ccUser" placeholder="chess.com username"> <button onclick="ccGames()">Load games</button></p><div id="ccList"></div><p><select id="coach" aria-label="Coach"></select> <label><input id="voice" type="checkbox" style="width:auto"> Coach voice</label></p><div id="chess-custom"><label>Board <select id="boardTheme"><option value="blue">Atlas Slate</option><option value="green">Green</option><option value="wood">Wood</option><option value="pink">Pink</option></select></label><label>Pieces <select id="pieceTheme"><option value="classic">Classic</option><option value="clean">Clean Unicode</option></select></label></div><p id="coachline">Coach profiles are chess-inspired game personas; ratings are shown only when verified.</p>
 <p><label>Your player name <input id="playername" maxlength="24" placeholder="You" aria-label="Your player name"></label></p>
 <p><select id="tc" aria-label="Time control"><option value="1+0">Bullet 1+0</option><option value="2+1">Bullet 2+1</option><option value="3+0">Blitz 3+0</option><option value="3+2">Blitz 3+2</option><option value="5+0">Blitz 5+0</option><option value="10+0">Rapid 10+0</option><option value="10+5">Rapid 10+5</option><option value="15+10">Rapid 15+10</option><option value="custom">Custom</option></select> <input id="custom" value="20+5" aria-label="Custom minutes plus increment" style="width:6em" hidden> <select id="level" aria-label="Level"><option value="0">Beginner</option><option value="1">Easy</option><option value="2">Medium</option><option value="3">Hard</option><option value="4">Maximum</option></select> <select id="side" aria-label="Your colour"><option value="w">Play White</option><option value="b">Play Black</option></select></p>
 <p><button onclick="newGame()">New game</button> <button onclick="undo()">Undo</button> <button onclick="flip=!flip;board()">Flip</button> <button onclick="resign()">Resign</button> <button onclick="Native.share(g.pgn())">Share game</button> <button onclick="askCoach()">Best move</button> <button onclick="say($('advice').textContent)">Replay voice</button></p>
@@ -253,7 +254,7 @@ function clocks(){const me=$('side').value,low=flip?(me==='w'?'b':'w'):me;for(co
 function playerCards(){const me=$('side').value,opp=me==='w'?'b':'w',c=COACHES[+$('coach').value]||COACHES[7],lv=['Beginner','Easy','Medium','Hard','Maximum'][+$('level').value]||'Medium';$('oppname').textContent=c[1];$('oppmeta').textContent='Atlas chess persona · '+lv+' engine level · no verified Elo';$('youname').textContent=($('playername').value||'You').trim().slice(0,24);$('youmeta').textContent=(me==='w'?'White':'Black')+' · Human player · rating not set';$('oppcard').classList.toggle('active',g&&g.turn()===opp);$('youcard').classList.toggle('active',g&&g.turn()===me);const top=flip?me:opp;$('oppclocklabel').textContent=(top===me?$('youname').textContent:c[1])+' · '+(top==='w'?'White':'Black')}
 setInterval(()=>{const now=Date.now(),d=now-last;last=now;if(!g||over||reviewing||document.hidden||!document.body.classList.contains('chess')||g.game_over()||!g.history().length)return;const c=g.turn();clock[c]-=d;if(clock[c]<=0){clock[c]=0;const bare=!g.board().flat().some(p=>p&&p.color!==c&&p.type!=='k');over=bare?'Draw: time ran out, but no mating material.':c===$('side').value?'Time is up. Atlas wins.':'Atlas ran out of time. You win!';halt();keep();board()}else clocks()},200);
 document.addEventListener('visibilitychange',()=>{last=Date.now()});
-function moved(){view=null;const mine=g.turn()!==$('side').value;if(mine){judge=true;verdict=''}clock[g.turn()==='w'?'b':'w']+=inc;sel='';keep();board();if(mine&&g.game_over())told();think()}
+function moved(){view=null;tick(g.history({verbose:true}).pop()?.captured);const mine=g.turn()!==$('side').value;if(mine){judge=true;verdict=''}clock[g.turn()==='w'?'b':'w']+=inc;sel='';keep();board();if(mine&&g.game_over())told();think()}
 function resign(){if(!over&&!g.game_over()&&confirm('Resign this game?')){over='You resigned. Atlas wins.';halt();keep();board()}}
 const GLYPH={p:'\u265F',n:'\u265E',b:'\u265D',r:'\u265C',q:'\u265B',k:'\u265A'};
 function chess(){
@@ -273,7 +274,7 @@ function strip(){const box=$('moves');box.textContent='';const at=view===null?g.
 function board(){
  const shown=view===null?g:position(view);strip();$('opening').textContent=opening(shown.history());playerCards();
  const box=$('sq'),me=$('side').value,to=sel?g.moves({square:sel,verbose:true}).map(m=>m.to):[];box.textContent='';
- const end=shown.history({verbose:true}).pop();clocks();evalBar(shown.fen());
+ const end=shown.history({verbose:true}).pop();taken(shown);clocks();evalBar(shown.fen());
  const rows=shown.board();
  for(let i=0;i<64;i++){
   const n=(me==='w')!==flip?i:63-i,r=n>>3,f=n%8,name='abcdefgh'[f]+(8-r),p=rows[r][f],b=document.createElement('button');
@@ -618,6 +619,7 @@ function phone(s){
  if(/^(open |show )?dashboard$/.test(s)){hub('Home');return true}
  if(/^(check|read|show)( me)?( my)? (messages|notifications)$/.test(s)){const t=Native.notifications(/mess/.test(s));note(t);if(!cfg.mute)Native.speak(t);return true}
  if(m=s.match(/^(?:call|dial) (?!me\b)(.+)/)){note(Native.call(m[1]));return true}
+ if(m=s.match(/^(?:show |load )?(?:my )?chess(?:\.| dot )com games(?: (?:for )?(\S+))?$/)){ccGames(m[1]||cfg.cc||'');return true}
  if(planner(s))return true;
  if(/^(show|start|bring up|turn on|enable)( me)?( the| my)? (floating )?(orb|bubble)$/.test(s)){reply(Native.orb(true)?'Floating orb on. Tap it to talk, hold it to remove it.':'Allow Atlas to display over other apps, then ask me again.');return true}
  if(/^(hide|stop|remove|turn off|disable)( the| my)? (floating )?(orb|bubble)$/.test(s)){Native.orb(false);reply('Floating orb off.');return true}
@@ -704,7 +706,7 @@ async function send(){
   const system=(cfg.look==='jarvis'?'You are Jarvis, a personal assistant: calm, precise, professional, with a British manner. Call the user Sir and allow a little dry wit. ':'You are Atlas, a personal assistant: friendly, warm and conversational. ')+'Reply in plain text, briefly unless detail is needed. You have no live web search. The app itself opens apps when the user says "open <app name>". The app also handles flashlight on/off, phone settings and Google or YouTube search; apart from the actions listed at the end, you cannot control the phone, so never claim you did. Reminders are set only by the app when the message starts with "remind me", so never claim you set one, so say so if asked. Current time: '+new Date()+'\nSaved memories:\n'+(cfg.useMem?mems.join('\n'):'')+(skills.length?'\nSaved skills. When asked to run one by name, follow its steps:\n'+skills.map(k=>k.name+': '+k.how).join('\n'):'')+(document.body.classList.contains('serious')?'\nSerious mode: no jokes, only facts and next steps.':'')+ACT;
   const contents=chat.slice(-20).map(m=>({role:m.role,parts:[{text:m.text}]}));if(files.length)contents[contents.length-1].parts.push(...files.map(f=>f.part));
   contents.forEach(c=>c.parts=c.parts.map(p=>p.text?{text:redact(p.text)}:p));
-  const wm=t.match(/^(?:(?:hey )?(?:atlas|jarvis)[,.!]? +)?(?:can you )?(?:search|research|look up|find(?: me)? information (?:about|on))(?: (?:on )?(?:the )?(?:web|internet|online))?(?: for| about)?\s+(.+?)(?: (?:on|from) (?:the )?(?:web|internet|online))?[.?!]*$/i);
+  const wm=t.match(/^(?:(?:hey )?(?:atlas|jarvis)[,.!]? +)?(?:can you )?(?:search|research|look up|find(?: me)? information (?:about|on)|latest news (?:on|about)|what(?:\'s| is) the latest (?:news )?(?:on|about))(?: (?:on )?(?:the )?(?:web|internet|online))?(?: for| about)?\s+(.+?)(?: (?:on|from) (?:the )?(?:web|internet|online))?[.?!]*$/i);
   if(wm){const r=await searchWeb(wm?wm[1]:t,contents,'You are Atlas. Answer accurately and briefly. Today is '+new Date().toDateString()+'.');state('');reply(r.text);showSources(r);$('chat').hidden=false;document.body.classList.add('chatting');if(r.wiki)note('Live web search did not respond, so these sources are from Wikipedia.');return}
   let out;try{out=await ask(JSON.stringify({systemInstruction:{parts:[{text:redact(system)}]},contents}))}catch(e){const a=cfg.alt;if(!a?.key||!a.model)throw e;out=await askAlt(a,redact(system),contents);note('Answered by your backup provider.')}
   state('');
@@ -800,4 +802,15 @@ function hub(t){tab=t||tab;$('hub').hidden=false;const b=$('hubBody');b.textCont
   for(const x of[...todo].sort((a,c)=>(a.done-c.done)||((a.p||2)-(c.p||2))))b.append(card((x.done?'✓ ':'')+['','High','Normal','Low'][x.p||2]+': '+x.text,btn('Done',()=>{x.done=!x.done;save()}),btn('Priority',()=>{x.p=(x.p||2)%3+1;save()}),btn('Delete',()=>{todo.splice(todo.indexOf(x),1);save()})))}
  if(tab==='Voice'){b.append(card('Voice console',btn('Push to talk',()=>{$('hub').hidden=true;listen()}),btn(cfg.mute?'Unmute':'Mute',()=>{cfg.mute=!cfg.mute;put('cfg',cfg);Native.stop()}),btn(cfg.wake?'Wake word: on':'Wake word: off',()=>{cfg.wake=!cfg.wake;put('cfg',cfg);Native.wake(!!cfg.wake)})));for(const x of[...hist].reverse())b.append(card(x))}}
 if(cfg.wake)Native.wake(true);
+$('ccUser').value=cfg.cc||'';
+async function ccGames(u){if(!document.body.classList.contains('chess'))openChess();$('opts').hidden=false;const box=$('ccList');u=(u||$('ccUser').value).trim().toLowerCase();if(!u){box.textContent='Type your chess.com username above.';return}box.textContent='Loading...';
+ try{const get=async x=>{const r=await fetch(x);if(!r.ok)throw 0;return r.json()},base='https://api.chess.com/pub/player/'+encodeURIComponent(u);
+  const s=await get(base+'/stats'),a=(await get(base+'/games/archives')).archives,games=a.length?(await get(a[a.length-1])).games.filter(x=>x.pgn&&x.rules==='chess').slice(-10).reverse():[];
+  cfg.cc=u;put('cfg',cfg);box.textContent=['rapid','blitz','bullet'].map(k=>k+' '+(s['chess_'+k]?.last?.rating??'-')).join(' · ');
+  for(const x of games){const b=document.createElement('button');b.style.display='block';b.textContent=x.white.username+' ('+x.white.rating+') vs '+x.black.username+' ('+x.black.rating+'), '+x.time_class;
+   b.onclick=()=>{$('import').value=x.pgn.replace(/\{[^}]*\}/g,'').replace(/\d+\.\.\./g,'');importGame()};box.append(b)}
+ }catch(e){box.textContent='I could not load that chess.com account.'}}
+function taken(game){const worth={p:1,n:3,b:3,r:5,q:9},got={w:'',b:''};let d=0;for(const m of game.history({verbose:true}))if(m.captured){got[m.color]+=GLYPH[m.captured];d+=(m.color==='w'?1:-1)*worth[m.captured]}
+ $('taken').textContent='White took '+got.w+(d>0?' +'+d:'')+' | Black took '+got.b+(d<0?' +'+-d:'')}
+let ac;function tick(capture){try{ac=ac||new AudioContext();const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=capture?180:420;v.gain.setValueAtTime(.2,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.09);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+.1)}catch(e){}}
 </script></body></html>
