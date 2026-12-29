@@ -18,6 +18,14 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private WebView web;
     static MainActivity live;
+    private String pendingDrive;
+    private boolean wake, resumed;
+    private void rearm() {
+        timer.postDelayed(() -> {
+            if (!wake || !resumed || ear != null) return;
+            if (tts.isSpeaking()) rearm(); else startListening();
+        }, 900);
+    }
     private boolean fromOrb;
     void orbListen() { fromOrb = true; if (ear != null) finishListening(); else startListening(); }
     private TextToSpeech tts;
@@ -26,6 +34,11 @@ public class MainActivity extends Activity {
     private String pendingBackup;
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 8 || req == 9) {
+            String text = Phone.drive(this, req, res, data, pendingDrive);
+            if (text != null) js("fromDrive(" + JSONObject.quote(text) + ")");
+            return;
+        }
         if (req == 6) {
             String text = pendingBackup;
             pendingBackup = null;
@@ -113,6 +126,7 @@ public class MainActivity extends Activity {
                 if (said.length() > 0) { finishListening(); return; }
                 stopEar();
                 js("state('')");
+                rearm();
                 if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
                     js("note('Voice needs a connection right now.')");
             }
@@ -129,7 +143,8 @@ public class MainActivity extends Activity {
         String text = said.toString().replaceAll(DONE, "").trim();
         said.setLength(0);
         js("state('')");
-        if (text.isEmpty()) return;
+        rearm();
+        if (text.isEmpty() || (wake && !text.toLowerCase().matches("(wake up |hey )?(jarvis|atlas).*"))) return;
         boolean orb = fromOrb;
         fromOrb = false;
         if (orb && text.toLowerCase().matches("(open )?(the )?(jarvis|atlas) app[.!]?")) {
@@ -148,10 +163,11 @@ public class MainActivity extends Activity {
         else js("state('');note('Allow the microphone for Atlas in your phone settings to use voice.')");
     }
 
-    @Override protected void onResume() { super.onResume(); ClapService.paused = true; }
+    @Override protected void onResume() { super.onResume(); ClapService.paused = true; resumed = true; rearm(); }
 
     @Override protected void onPause() {
         ClapService.paused = false;
+        resumed = false;
         if (ear != null) { stopEar(); said.setLength(0); js("state('')"); }
         super.onPause();
     }
@@ -333,6 +349,16 @@ public class MainActivity extends Activity {
             String p = android.os.Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE";
             if (checkSelfPermission(p) != 0) { runOnUiThread(() -> requestPermissions(new String[]{p}, 7)); return "permission"; }
             return Music.play(MainActivity.this, q);
+        }
+        @JavascriptInterface public void wake(boolean on) { runOnUiThread(() -> { wake = on; if (on) rearm(); else stopEar(); }); }
+        @JavascriptInterface public String call(String who) { return Phone.call(MainActivity.this, who); }
+        @JavascriptInterface public String notifications(boolean messages) { return Notes.read(MainActivity.this, messages); }
+        @JavascriptInterface public void driveSave(String data) { new Thread(() -> Phone.write(MainActivity.this, data)).start(); }
+        @JavascriptInterface public void driveConnect(String data) {
+            runOnUiThread(() -> { pendingDrive = data; startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "jarvis_data.json"), 8); });
+        }
+        @JavascriptInterface public void driveLoad() {
+            runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 9));
         }
         @JavascriptInterface public void stopMusic() { Music.stop(); }
         @JavascriptInterface public void identify(String key) {
