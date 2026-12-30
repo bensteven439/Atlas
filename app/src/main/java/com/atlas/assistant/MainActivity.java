@@ -360,8 +360,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void driveLoad() {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 9));
         }
+        @JavascriptInterface public String hands(String action, String arg) { return Hands.run(MainActivity.this, action, arg); }
+        @JavascriptInterface public void answer(String text) {
+            android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+            nm.createNotificationChannel(new android.app.NotificationChannel("answers", "Answers", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            nm.notify(9, new android.app.Notification.Builder(MainActivity.this, "answers").setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("Atlas").setContentText(text).setStyle(new android.app.Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build());
+        }
         @JavascriptInterface public void stopMusic() { Music.stop(); }
         @JavascriptInterface public void identify(String key) {
+            ClapService.busyUntil = android.os.SystemClock.elapsedRealtime() + 14000;
             runOnUiThread(() -> { stopEar(); Music.stop(); });
             new Thread(() -> ui("songFound(" + JSONObject.quote(Music.identify(MainActivity.this, key)) + ")")).start();
         }
