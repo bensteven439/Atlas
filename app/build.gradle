@@ -20,6 +20,10 @@ dependencies {
     implementation 'com.alphacephei:vosk-android:0.3.47@aar'
 }
 
+// Settings for the screen-control service, written at build time
+file('src/main/res/xml').mkdirs()
+file('src/main/res/xml/hands.xml').text = '<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityEventTypes="typeWindowStateChanged" android:accessibilityFeedbackType="feedbackGeneric" android:canRetrieveWindowContent="true" android:canPerformGestures="true"/>'
+
 // Chess rules (BSD) and the Stockfish engine (GPLv3) are downloaded at build time and packed into the app.
 [
     'chess.min.js': 'https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js',
