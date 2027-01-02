@@ -3,7 +3,15 @@ android {
     namespace 'com.atlas.assistant'
     compileSdk 35
     // One permanent key, so later updates install over this app
-    signingConfigs { debug { storeFile file('atlas.keystore'); storePassword 'atlasbuild'; keyAlias 'atlas'; keyPassword 'atlasbuild' } }
+    // Reads the keystore password from a GitHub Actions secret when the build sets
+    // ATLAS_KEYSTORE_PASSWORD; falls back to the old plain-text value so nothing
+    // breaks until that secret is actually added.
+    signingConfigs { debug {
+        storeFile file('atlas.keystore')
+        storePassword System.getenv('ATLAS_KEYSTORE_PASSWORD') ?: 'atlasbuild'
+        keyAlias 'atlas'
+        keyPassword System.getenv('ATLAS_KEYSTORE_PASSWORD') ?: 'atlasbuild'
+    } }
     defaultConfig {
         applicationId 'com.atlas.assistant2'
         minSdk 26
