@@ -19,6 +19,8 @@ public class MainActivity extends Activity {
     private WebView web;
     static MainActivity live;
     private String pendingDrive;
+    private android.net.Uri pendingCapture;
+    private long captureStarted;
     private boolean wake, resumed;
     private void rearm() {
         timer.postDelayed(() -> {
@@ -34,6 +36,17 @@ public class MainActivity extends Activity {
     private String pendingBackup;
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 12 || req == 13) {
+            boolean ok = res == RESULT_OK;
+            if (ok && pendingCapture != null) {
+                try (android.os.ParcelFileDescriptor f = getContentResolver().openFileDescriptor(pendingCapture, "r")) {
+                    ok = f != null && f.getStatSize() > 0;
+                } catch (Exception e) { ok = false; }
+            }
+            js("captureDone(" + ok + "," + JSONObject.quote(req == 12 ? "photo" : "video") + ")");
+            pendingCapture = null;
+            return;
+        }
         if (req == 8 || req == 9) {
             String text = Phone.drive(this, req, res, data, pendingDrive);
             if (text != null) js("fromDrive(" + JSONObject.quote(text) + ")");
@@ -283,18 +296,43 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 if (what.equals("brightness")) {
-                    if (!android.provider.Settings.System.canWrite(MainActivity.this)) {
-                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                                android.net.Uri.parse("package:" + getPackageName())));
-                        return false;
-                    }
-                    android.provider.Settings.System.putInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, 0);
-                    return android.provider.Settings.System.putInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, level);
+                    startActivity(new Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS));
+                    return false;
                 }
-                startActivity(new Intent(what.equals("wifi") ? android.provider.Settings.ACTION_WIFI_SETTINGS
-                        : android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+                try {
+                    startActivity(new Intent(what.equals("wifi") ? "android.settings.panel.action.INTERNET_CONNECTIVITY"
+                            : "android.settings.panel.action.BLUETOOTH"));
+                } catch (Exception panelMissing) {
+                    startActivity(new Intent(what.equals("wifi") ? android.provider.Settings.ACTION_WIFI_SETTINGS
+                            : android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+                }
                 return true;
             } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public boolean openSetting(String name) {
+            String action;
+            switch (name) {
+                case "display": action = android.provider.Settings.ACTION_DISPLAY_SETTINGS; break;
+                case "sound": action = android.provider.Settings.ACTION_SOUND_SETTINGS; break;
+                case "battery": action = android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS; break;
+                case "accessibility": action = android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS; break;
+                case "notification": action = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS; break;
+                case "privacy": action = android.provider.Settings.ACTION_PRIVACY_SETTINGS; break;
+                case "location": action = android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS; break;
+                case "airplane": action = android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS; break;
+                case "data": action = android.provider.Settings.ACTION_WIRELESS_SETTINGS; break;
+                case "apps": action = android.provider.Settings.ACTION_APPLICATION_SETTINGS; break;
+                default: action = android.provider.Settings.ACTION_SETTINGS;
+            }
+            try {
+                Intent i = new Intent(action);
+                if (name.equals("notification")) i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+                startActivity(i);
+                return true;
+            } catch (Exception e) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); return true; }
+                catch (Exception e2) { return false; }
+            }
         }
         @JavascriptInterface public String clap(boolean on) {
             Intent s = new Intent(MainActivity.this, ClapService.class);
@@ -351,6 +389,95 @@ public class MainActivity extends Activity {
             return Music.play(MainActivity.this, q);
         }
         @JavascriptInterface public void wake(boolean on) { runOnUiThread(() -> { wake = on; if (on) rearm(); else stopEar(); }); }
+        @JavascriptInterface public String camera(String mode) {
+            // No CAMERA permission needed or requested: this only asks the phone's own camera
+            // app to take the picture, which handles its own permission. Google's own guidance
+            // is not to declare CAMERA for this reason.
+            boolean photo = mode.equals("photo");
+            android.content.ContentValues v = new android.content.ContentValues();
+            String name = "Atlas_" + System.currentTimeMillis() + (photo ? ".jpg" : ".mp4");
+            v.put(photo ? android.provider.MediaStore.Images.Media.DISPLAY_NAME : android.provider.MediaStore.Video.Media.DISPLAY_NAME, name);
+            v.put(photo ? android.provider.MediaStore.Images.Media.MIME_TYPE : android.provider.MediaStore.Video.Media.MIME_TYPE, photo ? "image/jpeg" : "video/mp4");
+            android.net.Uri uri = getContentResolver().insert(photo
+                    ? android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    : android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) return "error";
+            pendingCapture = uri;
+            Intent i = new Intent(photo ? android.provider.MediaStore.ACTION_IMAGE_CAPTURE : android.provider.MediaStore.ACTION_VIDEO_CAPTURE)
+                    .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (i.resolveActivity(getPackageManager()) == null) return "none";
+            startActivityForResult(i, photo ? 12 : 13);
+            return "started";
+        }
+        @JavascriptInterface public String audioRec(String action) {
+            if (action.equals("start") && checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
+                requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 14);
+                return "permission";
+            }
+            return AudioRec.control(MainActivity.this, action);
+        }
+        @JavascriptInterface public String permStatus() {
+            org.json.JSONArray out = new org.json.JSONArray();
+            try {
+                boolean overlay = android.provider.Settings.canDrawOverlays(MainActivity.this);
+                boolean accessOn = false;
+                android.view.accessibility.AccessibilityManager am = (android.view.accessibility.AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
+                for (android.accessibilityservice.AccessibilityServiceInfo i : am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
+                    if (i.getId() != null && i.getId().contains(getPackageName())) accessOn = true;
+                String listeners = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+                boolean notifOn = listeners != null && listeners.contains(getPackageName());
+                boolean filesOn = !getContentResolver().getPersistedUriPermissions().isEmpty();
+                boolean wholePhone = android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager();
+                boolean postNotif = android.os.Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == 0;
+                org.json.JSONObject[] rows = {
+                    row("mic", "Microphone", "Talking to Atlas and the offline wake word", checkSelfPermission("android.permission.RECORD_AUDIO") == 0 ? "Granted" : "Not granted", "normal", ear != null, true),
+                    row("wake", "Offline wake word", "Listens for \"wake up Atlas\" in the background, on your phone only", checkSelfPermission("android.permission.RECORD_AUDIO") == 0 ? "Granted" : "Not granted", "normal", !ClapService.paused, true),
+                    row("camera", "Camera", "Taking photos and videos you ask for by voice, via your phone's own camera app", "No permission needed", "normal", false, false),
+                    row("orb", "Floating Atlas orb", "A draggable icon you can talk to over other apps", overlay ? "Granted" : "Not granted", "special", FloatingOrb.isShowing(), true),
+                    row("accessibility", "Screen reading & interaction", "Reading, tapping and typing on your screen for \"do this\" tasks", accessOn ? "Granted" : "Not granted", "special", accessOn, true),
+                    row("notifications", "Notification reader", "Reads your notifications aloud when you ask; never sent anywhere automatically", notifOn ? "Granted" : "Not granted", "special", notifOn, true),
+                    row("files", "Files & documents", "The folder you picked in \"my files\"" + (wholePhone ? ", including whole-phone access" : ""), filesOn ? "Granted" : "Not granted", "normal", filesOn, false),
+                    row("contacts", "Contacts", "Looking up a name when you say \"call \u2026\"", checkSelfPermission("android.permission.READ_CONTACTS") == 0 ? "Granted" : "Not granted", "normal", false, true),
+                    row("settings", "System settings access", "Opening Wi-Fi, display, battery and other settings pages you ask for", "Always available", "normal", false, false),
+                    row("background", "Background service", "Keeps listening for claps or the wake word while Atlas is closed", postNotif ? "Granted" : "Notifications not granted", "normal", !ClapService.paused, true)
+                };
+                for (org.json.JSONObject r : rows) out.put(r);
+            } catch (Exception e) { }
+            return out.toString();
+        }
+        private org.json.JSONObject row(String id, String name, String uses, String status, String kind, boolean active, boolean canDisable) throws org.json.JSONException {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("id", id); o.put("name", name); o.put("uses", uses); o.put("status", status);
+            o.put("kind", kind); o.put("active", active); o.put("canDisable", canDisable);
+            return o;
+        }
+        @JavascriptInterface public boolean managePerm(String id) {
+            try {
+                switch (id) {
+                    case "mic": case "contacts":
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())));
+                        return true;
+                    case "camera":
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())));
+                        return true;
+                    case "orb":
+                        startActivity(new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION", android.net.Uri.parse("package:" + getPackageName())));
+                        return true;
+                    case "accessibility":
+                        startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        return true;
+                    case "notifications":
+                        startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+                        return true;
+                    case "background":
+                        startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                        return true;
+                    default:
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())));
+                        return true;
+                }
+            } catch (Exception e) { return false; }
+        }
         @JavascriptInterface public String call(String who) { return Phone.call(MainActivity.this, who); }
         @JavascriptInterface public String notifications(boolean messages) { return Notes.read(MainActivity.this, messages); }
         @JavascriptInterface public void driveSave(String data) { new Thread(() -> Phone.write(MainActivity.this, data)).start(); }
@@ -367,22 +494,69 @@ public class MainActivity extends Activity {
             nm.notify(9, new android.app.Notification.Builder(MainActivity.this, "answers").setSmallIcon(android.R.drawable.ic_dialog_info)
                     .setContentTitle("Atlas").setContentText(text).setStyle(new android.app.Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build());
         }
+        @JavascriptInterface public boolean openCalc() {
+            Intent calc = new Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CALCULATOR");
+            if (calc.resolveActivity(getPackageManager()) != null) { startActivity(calc); return true; }
+            for (String pkg : new String[]{"com.google.android.calculator", "com.android.calculator2", "com.sec.android.app.popupcalculator", "com.coloros.calculator", "com.android.calculator"}) {
+                Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (i != null) { startActivity(i); return true; }
+            }
+            return false;
+        }
         @JavascriptInterface public void stopMusic() { Music.stop(); }
         @JavascriptInterface public void identify(String key) {
             ClapService.busyUntil = android.os.SystemClock.elapsedRealtime() + 14000;
             runOnUiThread(() -> { stopEar(); Music.stop(); });
             new Thread(() -> ui("songFound(" + JSONObject.quote(Music.identify(MainActivity.this, key)) + ")")).start();
         }
-        @JavascriptInterface public void speakAs(String text, boolean british, int n) {
+        // One fixed voice per persona, not picked fresh each time: Jarvis always tries for a
+        // British-English voice, Atlas an American-English one. Gender is a best-effort guess
+        // from common voice-name patterns on this phone's installed TTS engine; Android has no
+        // reliable cross-engine way to ask a voice's gender directly, so this can be wrong on
+        // some phones. "Try another voice" in Settings lets the person override and keep that
+        // choice, in case the automatic pick isn't right here.
+        private java.util.List<android.speech.tts.Voice> candidates(String mode) {
+            String country = mode.equals("jarvis") ? "GB" : "US";
+            String[] maleHints = {"rjs", "gba", "vex", "male"};
+            String[] femaleHints = {"sfg", "fis", "gbg", "female"};
+            String[] hints = mode.equals("jarvis") ? maleHints : femaleHints;
+            java.util.TreeMap<String, android.speech.tts.Voice> net = new java.util.TreeMap<>(), local = new java.util.TreeMap<>();
+            for (android.speech.tts.Voice v : tts.getVoices()) {
+                if (!v.getLocale().getLanguage().equals("en") || !v.getLocale().getCountry().equals(country)
+                        || v.getFeatures().contains("notInstalled")) continue;
+                (v.isNetworkConnectionRequired() ? net : local).put(v.getName(), v);
+            }
+            java.util.List<android.speech.tts.Voice> out = new java.util.ArrayList<>();
+            for (java.util.TreeMap<String, android.speech.tts.Voice> pool : new java.util.TreeMap[]{net, local})
+                for (String h : hints) for (android.speech.tts.Voice v : pool.values())
+                    if (v.getName().toLowerCase(java.util.Locale.ROOT).contains(h) && !out.contains(v)) out.add(v);
+            for (java.util.TreeMap<String, android.speech.tts.Voice> pool : new java.util.TreeMap[]{net, local})
+                for (android.speech.tts.Voice v : pool.values()) if (!out.contains(v)) out.add(v);
+            return out;
+        }
+        @JavascriptInterface public void speakAs(String text, String mode) {
             try {
-                java.util.TreeMap<String, android.speech.tts.Voice> gb = new java.util.TreeMap<>();
-                if (british) for (android.speech.tts.Voice v : tts.getVoices())
-                    if (v.getLocale().getLanguage().equals("en") && v.getLocale().getCountry().equals("GB")
-                            && !v.isNetworkConnectionRequired() && !v.getFeatures().contains("notInstalled")) gb.put(v.getName(), v);
-                tts.setVoice(gb.isEmpty() ? tts.getDefaultVoice()
-                        : (android.speech.tts.Voice) gb.values().toArray()[Math.abs(n % gb.size())]);
+                String chosen = getSharedPreferences("voice", 0).getString(mode, null);
+                java.util.List<android.speech.tts.Voice> cand = candidates(mode);
+                android.speech.tts.Voice pick = null;
+                if (chosen != null) for (android.speech.tts.Voice v : cand) if (v.getName().equals(chosen)) pick = v;
+                if (pick == null && !cand.isEmpty()) pick = cand.get(0);
+                tts.setVoice(pick != null ? pick : tts.getDefaultVoice());
             } catch (Exception e) { android.util.Log.e("Atlas", "Voice not available", e); }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas");
+        }
+        @JavascriptInterface public void tryNextVoice(String mode) {
+            try {
+                java.util.List<android.speech.tts.Voice> cand = candidates(mode);
+                if (cand.isEmpty()) { tts.speak("I have no other " + mode + " voice installed on this phone.", TextToSpeech.QUEUE_FLUSH, null, "atlas"); return; }
+                String chosen = getSharedPreferences("voice", 0).getString(mode, null);
+                int at = 0;
+                for (int i = 0; i < cand.size(); i++) if (cand.get(i).getName().equals(chosen)) at = i;
+                android.speech.tts.Voice next = cand.get((at + (chosen == null ? 0 : 1)) % cand.size());
+                getSharedPreferences("voice", 0).edit().putString(mode, next.getName()).apply();
+                tts.setVoice(next);
+                tts.speak(mode.equals("jarvis") ? "Good day. Jarvis at your service." : "Hi, I\'m Atlas.", TextToSpeech.QUEUE_FLUSH, null, "atlas");
+            } catch (Exception e) { android.util.Log.e("Atlas", "Voice not available", e); }
         }
         @JavascriptInterface public boolean torch(boolean on) {
             try {
@@ -472,7 +646,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void share(String text) {
             runOnUiThread(() -> {
                 Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
-                startActivity(Intent.createChooser(i, "Share from Atlas"));
+                startActivity(Intent.createChooser(i, "Save Atlas backup"));
             });
         }
     }

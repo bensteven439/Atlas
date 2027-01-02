@@ -20,6 +20,7 @@ import android.view.WindowManager;
 public class FloatingOrb extends Service {
     private View orb;
     private static View shown;
+    static boolean isShowing() { return shown != null; }
     private static ObjectAnimator wave;
     static void level(float rms) { if (shown != null) size(0.7f + Math.max(0, Math.min(rms, 10)) * 0.03f); }
     private static void size(float s) { shown.setScaleX(s); shown.setScaleY(s); }
@@ -47,8 +48,9 @@ public class FloatingOrb extends Service {
         Notification note = new Notification.Builder(this, "orb")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("Atlas orb is on").setContentText("Hold the orb to remove it").build();
-        if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(7, note, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                | (checkSelfPermission("android.permission.RECORD_AUDIO") == 0 ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0));
+        // The orb itself never touches the microphone; listening happens in MainActivity, so it
+        // only declares the overlay-button use case, not a microphone foreground-service type.
+        if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(7, note, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(7, note);
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return; }
         wm = getSystemService(WindowManager.class);

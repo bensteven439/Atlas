@@ -14,10 +14,9 @@ public class Reminders extends BroadcastReceiver {
     }
 
     static void save(Context c, int id, long time, String text, int days) throws Exception {
-        AlarmManager am = c.getSystemService(AlarmManager.class);
-        if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms())
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending(c, id));
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending(c, id));
+        // Inexact by design: avoids the exact-alarm permissions, at the cost of a short delay
+        // (typically under a few minutes) if the phone is in deep sleep when the reminder is due.
+        c.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending(c, id));
         store(c).edit().putString("" + id, new JSONObject().put("t", time).put("text", text).put("days", days).toString()).apply();
     }
 
